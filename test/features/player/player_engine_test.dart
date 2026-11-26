@@ -258,6 +258,43 @@ void main() {
     expect(engine.value.position.inSeconds, closeTo(310, 2));
   });
 
+  engineTest('a book whose audio did not load opens again on the next Play', (async, engine, backend, sinks) async {
+    backend.failNextLoad = StateError('file not readable');
+    await engine.playItem(_server, startAt: const Duration(minutes: 5));
+    expect(engine.value.loaded, isFalse);
+    expect(engine.value.failure, isNotNull);
+    final loads = backend.loads;
+    // Before: Play asked the player that never loaded, and nothing happened.
+    await engine.play();
+    expect(backend.loads, loads + 1);
+    expect(engine.value.loaded, isTrue);
+    expect(engine.value.playing, isTrue);
+    expect(engine.value.failure, isNull);
+    expect(engine.value.position.inMinutes, 5);
+  });
+
+  engineTest('after a stream fails twice in a minute, Play opens the book again where it was', (
+    async,
+    engine,
+    backend,
+    sinks,
+  ) async {
+    await engine.playItem(_server, startAt: const Duration(minutes: 5));
+    await wait(const Duration(seconds: 10));
+    backend.emit(const BackendFailed('connection lost'));
+    await wait(const Duration(seconds: 1));
+    // The second failure is not reopened by itself (once a minute at most).
+    backend.emit(const BackendFailed('connection lost'));
+    await wait(const Duration(seconds: 1));
+    expect(engine.value.playing, isFalse);
+    expect(engine.value.loaded, isFalse);
+    final loads = backend.loads;
+    await engine.togglePlayPause();
+    expect(backend.loads, loads + 1);
+    expect(engine.value.playing, isTrue);
+    expect(engine.value.position.inSeconds, closeTo(311, 3));
+  });
+
   engineTest('restore shows the last book paused and loads it on play', (async, engine, backend, sinks) async {
     await engine.playItem(_local, startAt: const Duration(minutes: 12));
     await engine.pause();

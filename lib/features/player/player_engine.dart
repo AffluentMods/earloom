@@ -341,11 +341,17 @@ class PlayerEngine {
     if (previous != null && previous.ref != ref) {
       await _pauseBackend();
       await _closeBook(previous);
-    } else if (previous != null) {
+    } else if (previous != null && _value.loaded) {
       // The same book again: just seek and play.
       if (startAt != null) await seek(startAt);
       if (autoplay) await play();
       return;
+    } else if (previous != null) {
+      // The same book, but its audio did not load or the player gave up
+      // on it: open it again where it was. This is also how a book that
+      // was streaming moves to its download once it is on the phone.
+      if (startAt == null && _value.position > Duration.zero) startAt = _value.position;
+      await _closeBook(previous);
     }
     _emit(_value.copyWith(buffering: true, clearFailure: true));
     final PlayableBook book;
@@ -833,7 +839,11 @@ class PlayerEngine {
       }
     }
     _stopTicker();
-    _emit(_value.copyWith(playing: false, buffering: false, failure: details));
+    // Not loaded any more: the next Play opens the book again instead of
+    // asking a player that gave up.
+    _emit(
+      _value.copyWith(playing: false, buffering: false, loaded: false, position: _readPosition(), failure: details),
+    );
     _notice(PlaybackFailed(details));
   }
 

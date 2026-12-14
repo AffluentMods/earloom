@@ -136,6 +136,12 @@ abstract final class AppTheme {
         surfaceTintColor: Colors.transparent,
         labelTextStyle: WidgetStatePropertyAll(text.labelMedium),
       ),
+      navigationRailTheme: NavigationRailThemeData(
+        backgroundColor: scheme.surfaceContainer,
+        indicatorColor: scheme.secondaryContainer,
+        selectedLabelTextStyle: text.labelMedium?.copyWith(color: scheme.onSurface),
+        unselectedLabelTextStyle: text.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+      ),
       cardTheme: CardThemeData(
         color: scheme.surfaceContainerLow,
         elevation: 0,

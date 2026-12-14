@@ -52,6 +52,12 @@ class SettingsScreen extends StatelessWidget {
                     () => context.push(AppRoutes.settingsPlayback),
                   ),
                   row(
+                    Icons.download_outlined,
+                    l10n.settingsDownloads,
+                    l10n.settingsDownloadsBody,
+                    () => context.push(AppRoutes.downloadSettings),
+                  ),
+                  row(
                     Icons.palette_outlined,
                     l10n.settingsAppearance,
                     l10n.settingsAppearanceBody,

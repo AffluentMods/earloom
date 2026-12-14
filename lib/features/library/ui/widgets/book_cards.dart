@@ -257,22 +257,52 @@ class BookListRow extends ConsumerWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (leadingLabel != null)
-                          Text(leadingLabel!, style: text.labelMedium?.copyWith(color: scheme.primary)),
-                        Text(book.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.titleMedium),
+                          Text(
+                            leadingLabel!,
+                            style: text.labelMedium?.copyWith(
+                              color: selected ? scheme.onSecondaryContainer : scheme.primary,
+                            ),
+                          ),
+                        Text(
+                          book.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: selected
+                              ? text.titleMedium?.copyWith(color: scheme.onSecondaryContainer)
+                              : text.titleMedium,
+                        ),
                         if (byline.isNotEmpty) ...[
                           const SizedBox(height: 2),
-                          Text(byline, maxLines: 1, overflow: TextOverflow.ellipsis, style: quiet),
+                          Text(
+                            byline,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: selected
+                                ? quiet?.copyWith(color: scheme.onSecondaryContainer.withValues(alpha: 0.8))
+                                : quiet,
+                          ),
                         ],
                         if (status != null) ...[
                           const SizedBox(height: 2),
                           Row(
                             children: [
                               if (finished) ...[
-                                Icon(Icons.check_circle_rounded, color: scheme.primary, size: 16),
+                                Icon(
+                                  Icons.check_circle_rounded,
+                                  color: selected ? scheme.onSecondaryContainer : scheme.primary,
+                                  size: 16,
+                                ),
                                 const SizedBox(width: Space.xs),
                               ],
                               Flexible(
-                                child: Text(status, maxLines: 1, overflow: TextOverflow.ellipsis, style: quiet),
+                                child: Text(
+                                  status,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: selected
+                                      ? quiet?.copyWith(color: scheme.onSecondaryContainer.withValues(alpha: 0.8))
+                                      : quiet,
+                                ),
                               ),
                             ],
                           ),

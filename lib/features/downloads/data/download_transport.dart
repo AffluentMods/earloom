@@ -221,8 +221,8 @@ class BackgroundTransport implements DownloadTransport {
     final records = await _downloader.database.allRecords(group: group);
     final active = await _downloader.allTaskIds(group: group);
     return {
-      for (final r in records) r.taskId: _status(r.status),
       for (final id in active) id: FileStatus.enqueued,
+      for (final r in records) r.taskId: _status(r.status),
     };
   }
 

@@ -53,8 +53,10 @@ class SleepSheet extends ConsumerWidget {
       SleepAtBookEnd() => l10n.sleepActiveBook,
     };
 
+    final shakeToExtend = ref.watch(playerPrefsProvider.select((p) => p.shakeToExtend));
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl),
+      padding: EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl + MediaQuery.paddingOf(context).bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -88,13 +90,14 @@ class SleepSheet extends ConsumerWidget {
                     Wrap(
                       spacing: Space.sm,
                       children: [
-                        FilledButton.tonal(
+                        FilledButton(
                           onPressed: engine.extendSleepTimer,
                           child: Text(
                             l10n.sleepAddTime(sleep is SleepAfter ? sleep.original.inMinutes : last.inMinutes),
                           ),
                         ),
                         TextButton(
+                          style: TextButton.styleFrom(foregroundColor: scheme.onSecondaryContainer),
                           onPressed: () => start(const SleepOff()),
                           child: Text(l10n.sleepOff),
                         ),
@@ -141,8 +144,10 @@ class SleepSheet extends ConsumerWidget {
             selected: sleep is SleepAtBookEnd,
             onTap: () => start(const SleepAtBookEnd()),
           ),
-          const SizedBox(height: Space.sm),
-          Text(l10n.sleepShakeHint, style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+          if (shakeToExtend) ...[
+            const SizedBox(height: Space.sm),
+            Text(l10n.sleepShakeHint, style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+          ],
         ],
       ),
     );

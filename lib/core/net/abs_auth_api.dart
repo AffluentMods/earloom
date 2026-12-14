@@ -142,7 +142,16 @@ class AbsAuthApi {
       if (res.statusCode != 302 || location == null) {
         throw AbsHttpError(res.statusCode ?? 0, 'OIDC start answered HTTP ${res.statusCode}: ${res.data}');
       }
-      return OidcStart(authorizationUrl: Uri.parse(location), cookies: _cookies(res));
+      final Uri authorizationUrl;
+      try {
+        authorizationUrl = baseUrl.resolve(location);
+      } on FormatException {
+        throw const AbsUnexpected('OIDC start returned an unreadable redirect address');
+      }
+      if ((authorizationUrl.scheme != 'https' && authorizationUrl.scheme != 'http') || authorizationUrl.host.isEmpty) {
+        throw const AbsUnexpected('OIDC start returned a non-HTTP redirect address');
+      }
+      return OidcStart(authorizationUrl: authorizationUrl, cookies: _cookies(res));
     } on DioException catch (e) {
       throw AbsFailure.from(e);
     }

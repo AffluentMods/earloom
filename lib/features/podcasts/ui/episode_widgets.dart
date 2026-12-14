@@ -224,7 +224,8 @@ class _EpisodeRowState extends ConsumerState<EpisodeRow> with SingleTickerProvid
   }
 
   void _end(DragEndDetails d) {
-    final velocity = d.primaryVelocity ?? 0;
+    final raw = d.primaryVelocity ?? 0;
+    final velocity = Directionality.of(context) == TextDirection.rtl ? -raw : raw;
     if (velocity.abs() > 300) {
       velocity < 0 ? _reveal.forward() : _reveal.reverse();
     } else {
@@ -288,7 +289,11 @@ class _EpisodeRowState extends ConsumerState<EpisodeRow> with SingleTickerProvid
                           top,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: text.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+                          style: text.labelMedium?.copyWith(
+                            color: current
+                                ? scheme.onSecondaryContainer.withValues(alpha: 0.8)
+                                : scheme.onSurfaceVariant,
+                          ),
                         ),
                       const SizedBox(height: 2),
                       Text(
@@ -296,7 +301,9 @@ class _EpisodeRowState extends ConsumerState<EpisodeRow> with SingleTickerProvid
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: text.titleMedium?.copyWith(
-                          color: played ? scheme.onSurfaceVariant : scheme.onSurface,
+                          color: current
+                              ? scheme.onSecondaryContainer
+                              : (played ? scheme.onSurfaceVariant : scheme.onSurface),
                           height: 1.25,
                         ),
                       ),
@@ -305,11 +312,19 @@ class _EpisodeRowState extends ConsumerState<EpisodeRow> with SingleTickerProvid
                         Row(
                           children: [
                             if (played) ...[
-                              Icon(Icons.check_circle_rounded, size: 16, color: scheme.primary),
+                              Icon(
+                                Icons.check_circle_rounded,
+                                size: 16,
+                                color: current ? scheme.onSecondaryContainer : scheme.primary,
+                              ),
                               const SizedBox(width: Space.xs),
                             ],
                             if (downloaded) ...[
-                              Icon(Icons.download_done_rounded, size: 16, color: scheme.primary),
+                              Icon(
+                                Icons.download_done_rounded,
+                                size: 16,
+                                color: current ? scheme.onSecondaryContainer : scheme.primary,
+                              ),
                               const SizedBox(width: Space.xs),
                             ],
                             Flexible(
@@ -317,7 +332,11 @@ class _EpisodeRowState extends ConsumerState<EpisodeRow> with SingleTickerProvid
                                 bottom,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                                style: text.bodySmall?.copyWith(
+                                  color: current
+                                      ? scheme.onSecondaryContainer.withValues(alpha: 0.8)
+                                      : scheme.onSurfaceVariant,
+                                ),
                               ),
                             ),
                           ],

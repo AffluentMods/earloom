@@ -15,8 +15,21 @@ import '../../../core/util/search_fold.dart';
 /// reads as missing, never as a crash.
 abstract final class AbsJson {
   static String? str(Object? v) => v is String && v.isNotEmpty ? v : null;
-  static int integer(Object? v) => v is num ? v.toInt() : (v is String ? int.tryParse(v) ?? 0 : 0);
-  static double number(Object? v) => v is num ? v.toDouble() : (v is String ? double.tryParse(v) ?? 0 : 0);
+  static int integer(Object? v) {
+    if (v is int) return v;
+    if (v is num) return v.isFinite ? v.toInt() : 0;
+    return v is String ? int.tryParse(v) ?? 0 : 0;
+  }
+
+  static double number(Object? v) {
+    if (v is num) return v.isFinite ? v.toDouble() : 0;
+    if (v is String) {
+      final parsed = double.tryParse(v);
+      return parsed != null && parsed.isFinite ? parsed : 0;
+    }
+    return 0;
+  }
+
   static bool boolean(Object? v) => v == true;
   static Map<String, Object?> map(Object? v) => v is Map ? Map<String, Object?>.from(v) : const {};
   static List<Map<String, Object?>> maps(Object? v) => [

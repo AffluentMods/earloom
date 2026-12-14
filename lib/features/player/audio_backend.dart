@@ -91,6 +91,7 @@ final class JustAudioBackend implements AudioBackend {
 
   late final AudioPlayer _player;
   late final AndroidLoudnessEnhancer? _enhancer;
+  AudioSession? _session;
   final _signals = StreamController<BackendSignal>.broadcast();
   final _subs = <StreamSubscription<Object?>>[];
 
@@ -99,6 +100,7 @@ final class JustAudioBackend implements AudioBackend {
     try {
       session = await AudioSession.instance;
       await session.configure(const AudioSessionConfiguration.speech());
+      _session = session;
     } on Object catch (e) {
       _signals.add(BackendFailed('Audio session setup failed: $e'));
       return;
@@ -127,7 +129,21 @@ final class JustAudioBackend implements AudioBackend {
   }
 
   @override
-  void play() => unawaited(_player.play().catchError((Object e) => _signals.add(BackendFailed('$e'))));
+  void play() => unawaited(_play());
+
+  Future<void> _play() async {
+    try {
+      // handleInterruptions is false on AudioPlayer so the engine owns the
+      // two-minute resume rule; activate the session explicitly so other
+      // audio apps pause and iOS keeps the session alive in the background.
+      final session = _session ?? await AudioSession.instance;
+      _session = session;
+      await session.setActive(true);
+      await _player.play();
+    } on Object catch (e) {
+      _signals.add(BackendFailed('$e'));
+    }
+  }
 
   @override
   Future<void> pause() => _player.pause();
@@ -156,7 +172,14 @@ final class JustAudioBackend implements AudioBackend {
   }
 
   @override
-  Future<void> stop() => _player.stop();
+  Future<void> stop() async {
+    await _player.stop();
+    try {
+      await _session?.setActive(false);
+    } on Object {
+      // Best effort: deactivating the session can fail if another app took focus.
+    }
+  }
 
   @override
   int get index => _player.currentIndex ?? 0;

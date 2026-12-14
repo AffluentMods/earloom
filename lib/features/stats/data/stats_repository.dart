@@ -9,6 +9,7 @@ import '../../../app/providers.dart';
 import '../../../core/library/source_id.dart';
 import '../../../core/net/abs_client.dart';
 import '../../../core/ui/cover_image.dart';
+import '../../../core/util/streams.dart';
 import '../../accounts/data/account_session.dart';
 import '../../player/player_controller.dart';
 import 'listening_log.dart';
@@ -321,12 +322,19 @@ Future<StatsInput> serverStatsInput(AbsClient client, String accountId, String o
       '/api/me/listening-sessions',
       query: {'itemsPerPage': 100, 'page': page},
     );
-    final list = ((json['sessions'] as List?) ?? const []).cast<Map<String, Object?>>();
+    final list = [
+      for (final item in (json['sessions'] as List?) ?? const <Object?>[])
+        if (item is Map) Map<String, Object?>.from(item),
+    ];
     for (final s in list) {
       final itemId = s['libraryItemId'];
-      if (itemId is! String) continue;
-      final ref = ItemRef(AbsSource(accountId), itemId, episodeId: s['episodeId'] as String?);
-      final meta = (s['mediaMetadata'] as Map?)?.cast<String, Object?>() ?? const {};
+      if (itemId is! String || itemId.isEmpty) continue;
+      final rawEpisode = s['episodeId'];
+      final episodeId = rawEpisode is String && rawEpisode.isNotEmpty ? rawEpisode : null;
+      final ref = ItemRef(AbsSource(accountId), itemId, episodeId: episodeId);
+      final meta = s['mediaMetadata'] is Map
+          ? Map<String, Object?>.from(s['mediaMetadata'] as Map)
+          : const <String, Object?>{};
       final narrators = (meta['narrators'] as List?)?.whereType<String>().toList() ?? const [];
       books[ref.key] = (books[ref.key] ?? StatsBook(refKey: ref.key, title: '')).merge(
         StatsBook(
@@ -340,14 +348,27 @@ Future<StatsInput> serverStatsInput(AbsClient client, String accountId, String o
       final device = (s['deviceInfo'] as Map?)?['deviceId'];
       if (device == ownDeviceId) continue;
       final seconds = (s['timeListening'] as num?)?.toDouble() ?? 0;
-      if (seconds <= 0) continue;
+      if (seconds <= 0 || !seconds.isFinite) continue;
       final covered = ((s['currentTime'] as num?) ?? 0) - ((s['startTime'] as num?) ?? 0);
+      final updatedMs = (s['updatedAt'] as num?)?.toInt() ?? 0;
+      final startedMs = (s['startedAt'] as num?)?.toInt() ?? 0;
+      if (updatedMs <= 0 && startedMs <= 0) continue;
+      final end = DateTime.fromMillisecondsSinceEpoch(updatedMs > 0 ? updatedMs : startedMs);
+      // Guard against missing/epoch-0 startedAt or absurd multi-year spans
+      // that would make spreadSession iterate millions of hours.
+      var start = startedMs > 0
+          ? DateTime.fromMillisecondsSinceEpoch(startedMs)
+          : end.subtract(Duration(milliseconds: (seconds * 1000).round()));
+      final maxSpan = Duration(seconds: seconds.round() + 86400);
+      if (end.difference(start) > maxSpan) {
+        start = end.subtract(Duration(milliseconds: (seconds * 1000).round()));
+      }
       sessions.add(seconds);
       buckets.addAll(
         spreadSession(
           refKey: ref.key,
-          start: DateTime.fromMillisecondsSinceEpoch((s['startedAt'] as num?)?.toInt() ?? 0),
-          end: DateTime.fromMillisecondsSinceEpoch((s['updatedAt'] as num?)?.toInt() ?? 0),
+          start: start,
+          end: end,
           seconds: seconds,
           // Seeks make the covered time meaningless; then assume 1x.
           bookSeconds: covered > 0 && covered < seconds * 4 ? covered.toDouble() : seconds,
@@ -359,11 +380,15 @@ Future<StatsInput> serverStatsInput(AbsClient client, String accountId, String o
   }
   try {
     final progress = await client.get<Map<String, Object?>>('/api/me/progress');
-    for (final p in ((progress['mediaProgress'] as List?) ?? const []).cast<Map<String, Object?>>()) {
+    for (final raw in (progress['mediaProgress'] as List?) ?? const <Object?>[]) {
+      if (raw is! Map) continue;
+      final p = Map<String, Object?>.from(raw);
       final itemId = p['libraryItemId'];
       final at = p['finishedAt'];
-      if (itemId is! String || p['isFinished'] != true || at is! num) continue;
-      final ref = ItemRef(AbsSource(accountId), itemId, episodeId: p['episodeId'] as String?);
+      final rawEpisode = p['episodeId'];
+      final isEpisode = rawEpisode is String && rawEpisode.isNotEmpty;
+      if (itemId is! String || itemId.isEmpty || isEpisode || p['isFinished'] != true || at is! num) continue;
+      final ref = ItemRef(AbsSource(accountId), itemId);
       books[ref.key] = (books[ref.key] ?? StatsBook(refKey: ref.key, title: '')).merge(
         StatsBook(
           refKey: ref.key,
@@ -402,12 +427,10 @@ final serverStatsProvider = FutureProvider<StatsInput>((ref) async {
 /// The goal and streak settings, in minutes.
 final statsGoalsProvider = StreamProvider<({int goal, int streak})>((ref) {
   final db = ref.watch(globalDbProvider);
-  final goal = db.watchSetting(StatsSettings.goalMinutes);
-  return goal.asyncMap(
-    (g) async => (
-      goal: int.tryParse(g ?? '') ?? 30,
-      streak: int.tryParse(await db.readSetting(StatsSettings.streakMinutes) ?? '') ?? 5,
-    ),
+  return combineLatest2(
+    db.watchSetting(StatsSettings.goalMinutes),
+    db.watchSetting(StatsSettings.streakMinutes),
+    (g, s) => (goal: int.tryParse(g ?? '') ?? 30, streak: int.tryParse(s ?? '') ?? 5),
   );
 });
 

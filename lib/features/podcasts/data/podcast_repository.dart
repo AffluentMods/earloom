@@ -550,7 +550,12 @@ class AbsPodcastRepository {
       },
     );
     final item = AbsJson.map(json['libraryItem']);
-    if (item.isNotEmpty) await _writeShow(item);
+    if (item.isEmpty) return;
+    if (AbsJson.map(item['media'])['episodes'] is List) {
+      await _writeShow(item);
+    } else {
+      await refreshShow(itemId, force: true);
+    }
   }
 }
 

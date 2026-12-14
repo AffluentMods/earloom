@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../app/providers.dart';
+import '../../../core/db/offline_db.dart';
 import '../../../core/library/source_id.dart';
 import '../../../core/net/abs_client.dart';
 import '../../../core/net/reachability.dart';
@@ -61,9 +62,7 @@ Future<AbsClient> accountClient(Ref ref, String accountId) async {
 /// Forgets everything offline of a removed account: its downloads (and
 /// their background tasks), snapshots, local sessions and queued changes.
 /// They can no longer reach a server.
-Future<void> removeAccountOfflineData(WidgetRef ref, String accountId) async {
-  final db = ref.read(offlineDbProvider);
-  final manager = ref.read(downloadManagerProvider);
+Future<void> removeAccountOfflineData(OfflineDb db, DownloadManager manager, String accountId) async {
   for (final row in await db.allDownloads()) {
     if (row.accountId == accountId) await manager.delete(row.key);
   }
@@ -317,9 +316,10 @@ class DownloadRulesRunner {
 
   /// Auto-download of the next book in a series past 75%.
   Future<void> onProgress(ItemRef item, double fraction) async {
-    if (fraction < autoNextAt || item.episodeId != null || !_nextAsked.add(item.key)) return;
+    if (fraction < autoNextAt || item.episodeId != null || _nextAsked.contains(item.key)) return;
     final settings = _ref.read(downloadSettingsProvider);
     if (!settings.autoNextInSeries) return;
+    _nextAsked.add(item.key);
     final row = await _ref.read(offlineDbProvider).snapshot(item.key);
     if (row == null) return;
     try {

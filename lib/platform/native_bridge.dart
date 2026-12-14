@@ -29,10 +29,11 @@ class NativeBridge {
   final Future<void> Function() addBookmark;
   final MethodChannel _channel;
   StreamSubscription<PlayerSnapshot>? _sub;
-  ({bool on, bool playing, int minutes})? _shown;
+  ({bool on, bool playing, int minutes, String title})? _shown;
 
   void start({required bool liveActivities}) {
     _channel.setMethodCallHandler(handle);
+    unawaited(_invoke('ready'));
     if (liveActivities) _sub = engine.snapshots.listen(_updateSleepActivity);
   }
 
@@ -83,7 +84,12 @@ class NativeBridge {
   void _updateSleepActivity(PlayerSnapshot s) {
     final left = s.sleepRemaining;
     final on = s.sleep is! SleepOff && left != null && s.hasBook;
-    final next = (on: on, playing: s.playing, minutes: left == null ? 0 : (left.inSeconds / 60).ceil());
+    final next = (
+      on: on,
+      playing: s.playing,
+      minutes: left == null ? 0 : (left.inSeconds / 60).ceil(),
+      title: s.now?.title ?? '',
+    );
     final last = _shown;
     if (last != null && last == next) return;
     _shown = next;

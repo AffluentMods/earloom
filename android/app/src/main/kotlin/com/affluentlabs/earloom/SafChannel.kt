@@ -161,6 +161,18 @@ class SafChannel(private val context: Context, messenger: BinaryMessenger) : Met
         return null
     }
 
+    fun dispose() {
+        channel.setMethodCallHandler(null)
+        for (stream in streams.values) {
+            try {
+                stream.close()
+            } catch (_: Exception) {
+            }
+        }
+        streams.clear()
+        io.shutdownNow()
+    }
+
     private companion object {
         const val MAX_DEPTH = 12
         const val MAX_FILES = 20000

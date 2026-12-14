@@ -194,25 +194,26 @@ class AbsDownloadManager implements DownloadManager {
     if (source is! AbsSource) throw ArgumentError('Only server items can be downloaded');
     final key = ref.key;
     unawaited(_transport.askNotificationPermission());
-    final existing = await _db.download(key);
-    if (existing != null) {
-      if (existing.status != DownloadStatus.complete) await resume(key);
-      return;
-    }
-    await _db.putDownload(
-      DownloadsCompanion.insert(
-        key: key,
-        accountId: source.accountId,
-        itemId: ref.itemId,
-        episodeId: Value(ref.episodeId),
-        title: title ?? '',
-        status: DownloadStatus.queued,
-        createdAt: _now,
-        autoReason: Value(reason == DownloadReason.user ? null : reason.name),
-        wifiOnly: Value(_wifiOnly),
-      ),
-    );
-    await _locked(() => _prepare(ref));
+    final shouldResume = await _locked(() async {
+      final existing = await _db.download(key);
+      if (existing != null) return existing.status != DownloadStatus.complete;
+      await _db.putDownload(
+        DownloadsCompanion.insert(
+          key: key,
+          accountId: source.accountId,
+          itemId: ref.itemId,
+          episodeId: Value(ref.episodeId),
+          title: title ?? '',
+          status: DownloadStatus.queued,
+          createdAt: _now,
+          autoReason: Value(reason == DownloadReason.user ? null : reason.name),
+          wifiOnly: Value(_wifiOnly),
+        ),
+      );
+      await _prepare(ref);
+      return false;
+    });
+    if (shouldResume) await resume(key);
   }
 
   @override
@@ -723,6 +724,10 @@ class AbsDownloadManager implements DownloadManager {
       var lost = false;
       for (final f in files) {
         final taskId = f.taskId;
+        if (f.status == FileState.pending) {
+          lost = true;
+          continue;
+        }
         // Paused by the system (not by the user): carry on.
         if (f.status == FileState.paused && row.status != DownloadStatus.paused && taskId != null) {
           await _db.updateFile(row.key, f.trackIndex, const DownloadFilesCompanion(status: Value(FileState.enqueued)));
@@ -741,7 +746,26 @@ class AbsDownloadManager implements DownloadManager {
             await _db.updateFile(row.key, f.trackIndex, const DownloadFilesCompanion(status: Value(FileState.pending)));
             lost = true;
           case FileStatus.paused:
-            await _db.updateFile(row.key, f.trackIndex, const DownloadFilesCompanion(status: Value(FileState.paused)));
+            if (row.status != DownloadStatus.paused && taskId != null && await _transport.resume(taskId)) {
+              await _db.updateFile(
+                row.key,
+                f.trackIndex,
+                const DownloadFilesCompanion(status: Value(FileState.enqueued)),
+              );
+            } else if (row.status != DownloadStatus.paused) {
+              await _db.updateFile(
+                row.key,
+                f.trackIndex,
+                const DownloadFilesCompanion(status: Value(FileState.pending)),
+              );
+              lost = true;
+            } else {
+              await _db.updateFile(
+                row.key,
+                f.trackIndex,
+                const DownloadFilesCompanion(status: Value(FileState.paused)),
+              );
+            }
           case FileStatus.enqueued || FileStatus.running || FileStatus.waitingToRetry:
             break;
         }

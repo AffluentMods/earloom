@@ -66,12 +66,17 @@ class AbsSocket {
   final _events = StreamController<AbsSocketEvent>.broadcast();
   final connected = ValueNotifier<bool>(false);
   io.Socket? _socket;
+  bool _disposed = false;
 
   Stream<AbsSocketEvent> get events => _events.stream;
 
+  void _emitEvent(AbsSocketEvent event) {
+    if (!_disposed && !_events.isClosed) _events.add(event);
+  }
+
   /// Connects with the account's custom reverse-proxy [headers].
   void connect({Map<String, String> headers = const {}}) {
-    if (_socket != null) return;
+    if (_disposed || _socket != null) return;
     final origin = baseUrl.replace(path: '', query: null);
     final socket = io.io(
       origin.toString(),
@@ -87,21 +92,25 @@ class AbsSocket {
           .build(),
     );
     _socket = socket;
-    socket.onConnect((_) => _authenticate());
-    socket.onDisconnect((_) => connected.value = false);
-    socket.on('init', (_) => connected.value = true);
+    socket.onConnect((_) => unawaited(_authenticate()));
+    socket.onDisconnect((_) {
+      if (!_disposed) connected.value = false;
+    });
+    socket.on('init', (_) {
+      if (!_disposed) connected.value = true;
+    });
     socket.on('user_item_progress_updated', (data) {
       if (data is Map && data['data'] is Map) {
-        _events.add(
+        _emitEvent(
           ProgressUpdated(
-            sessionId: data['sessionId'] as String?,
+            sessionId: data['sessionId'] is String ? data['sessionId'] as String : null,
             progress: Map<String, Object?>.from(data['data'] as Map),
           ),
         );
       }
     });
     socket.on('user_updated', (data) {
-      if (data is Map) _events.add(UserUpdated(Map<String, Object?>.from(data)..remove('token')));
+      if (data is Map) _emitEvent(UserUpdated(Map<String, Object?>.from(data)..remove('token')));
     });
     socket.on('item_updated', (data) => _items(data, added: false));
     socket.on('item_added', (data) => _items(data, added: true));
@@ -109,12 +118,17 @@ class AbsSocket {
     socket.on('items_added', (data) => _items(data, added: true));
     socket.on('item_removed', (data) {
       if (data is Map && data['id'] is String) {
-        _events.add(ItemRemoved(itemId: data['id'] as String, libraryId: data['libraryId'] as String?));
+        _emitEvent(
+          ItemRemoved(
+            itemId: data['id'] as String,
+            libraryId: data['libraryId'] is String ? data['libraryId'] as String : null,
+          ),
+        );
       }
     });
     for (final kind in ['playlist', 'collection', 'series', 'author', 'library']) {
       for (final verb in ['added', 'updated', 'removed']) {
-        socket.on('${kind}_$verb', (_) => _events.add(CatalogChanged(kind)));
+        socket.on('${kind}_$verb', (_) => _emitEvent(CatalogChanged(kind)));
       }
     }
     socket.connect();
@@ -124,8 +138,13 @@ class AbsSocket {
   Future<void> reauthenticate() => _authenticate();
 
   Future<void> _authenticate() async {
-    final token = await accessToken();
-    if (token != null) _socket?.emit('auth', token);
+    if (_disposed) return;
+    try {
+      final token = await accessToken();
+      if (!_disposed && token != null) _socket?.emit('auth', token);
+    } on Object {
+      // Token store or refresher failed: reconnect will try again.
+    }
   }
 
   void _items(Object? data, {required bool added}) {
@@ -134,17 +153,20 @@ class AbsSocket {
       for (final i in list)
         if (i is Map) Map<String, Object?>.from(i),
     ];
-    if (items.isNotEmpty) _events.add(ItemsChanged(items, added: added));
+    if (items.isNotEmpty) _emitEvent(ItemsChanged(items, added: added));
   }
 
   void disconnect() {
     _socket?.dispose();
     _socket = null;
-    connected.value = false;
+    if (!_disposed) connected.value = false;
   }
 
   void dispose() {
-    disconnect();
+    if (_disposed) return;
+    _disposed = true;
+    _socket?.dispose();
+    _socket = null;
     _events.close();
     connected.dispose();
   }

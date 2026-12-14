@@ -33,7 +33,7 @@ final class PlayerPrefs {
     this.autoSleep = false,
     this.autoSleepFrom = 22 * 60,
     this.autoSleepUntil = 6 * 60,
-    this.lockScreenChapter = false,
+    this.lockScreenChapter = true,
     this.podcastSpeed = 1.0,
     this.podcastAutoNext = true,
   });

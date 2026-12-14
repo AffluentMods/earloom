@@ -74,7 +74,9 @@ class _CoverThemeState extends ConsumerState<CoverTheme> {
       // A newer request (another book, another theme mode) wins.
       if (mounted && request == _request) setState(() => _scheme = scheme);
     } on Object {
-      // A cover that fails to load or decode keeps the surrounding theme.
+      // A cover that fails to load or decode falls back to the neutral shell
+      // theme instead of keeping the previous book's colors.
+      if (mounted && request == _request && _scheme != null) setState(() => _scheme = null);
     }
   }
 

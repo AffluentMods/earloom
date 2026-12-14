@@ -94,7 +94,7 @@ final accountSessionProvider = Provider<AccountSession?>((ref) {
   final key = ref.watch(
     currentAccountProvider.select((value) {
       final account = value.value;
-      return account == null ? null : '${account.id}|${account.serverUrl}';
+      return account == null ? null : '${account.id}|${account.serverUrl}|${account.status}';
     }),
   );
   if (key == null) return null;
@@ -124,14 +124,18 @@ final accountSessionProvider = Provider<AccountSession?>((ref) {
     db: ref.read(accountDbOpenerProvider)(account.id),
     socket: socket,
   );
+  var disposed = false;
   // Custom reverse-proxy headers live in the secure store, so the socket
   // connects once they are read.
   unawaited(
     store.readCustomHeaders(account.id).then((headers) {
-      if (!account.needsReauth) socket.connect(headers: headers);
+      if (!disposed && !account.needsReauth) socket.connect(headers: headers);
     }),
   );
-  ref.onDispose(session.dispose);
+  ref.onDispose(() {
+    disposed = true;
+    session.dispose();
+  });
   return session;
 });
 

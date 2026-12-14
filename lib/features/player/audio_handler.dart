@@ -116,6 +116,8 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
     _loaded = s.loaded;
     _publishedPosition = s.position;
     _publishedAt = DateTime.now();
+    final rawScoped = s.position - scopeStart;
+    final scoped = rawScoped.isNegative ? Duration.zero : rawScoped;
     playbackState.add(
       PlaybackState(
         controls: [
@@ -149,8 +151,8 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
             ? AudioProcessingState.buffering
             : (s.loaded ? AudioProcessingState.ready : AudioProcessingState.idle),
         playing: s.playing,
-        updatePosition: s.position - _scopeStart(s),
-        bufferedPosition: s.position - _scopeStart(s),
+        updatePosition: scoped,
+        bufferedPosition: scoped,
         speed: s.speed,
       ),
     );
@@ -175,7 +177,10 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<void> seek(Duration position) => _engine.seek(position + _scopeStart(_engine.value));
+  Future<void> seek(Duration position) {
+    final safe = position.isNegative ? Duration.zero : position;
+    return _engine.seek(safe + _scopeStart(_engine.value));
+  }
 
   /// Where the lock screen's bar starts: the chapter start when it shows
   /// chapter progress, else the start of the book.
@@ -240,9 +245,13 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> onTaskRemoved() async {
-    // Swiping the app away while paused ends the session; while playing,
-    // audio keeps going like any other player.
-    if (!_engine.value.playing) await stop();
+    // Swiping the app away while paused ends the session without clearing
+    // LastPlayed, so Resume still works on next launch; while playing, audio
+    // keeps going like any other player.
+    if (!_engine.value.playing) {
+      await _engine.stop(clearLast: false);
+      await super.stop();
+    }
   }
 
   Future<void> dispose() => _sub.cancel();

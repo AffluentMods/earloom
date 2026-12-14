@@ -82,7 +82,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let id = entry["id"] as? String ?? ""
         item.handler = { [weak self] _, completion in
           EarloomBridge.shared.send("play", ["id": id]) { _ in
-            self?.interface?.pushTemplate(CPNowPlayingTemplate.shared, animated: true, completion: nil)
+            if let iface = self?.interface, !iface.templates.contains(CPNowPlayingTemplate.shared) {
+              iface.pushTemplate(CPNowPlayingTemplate.shared, animated: true, completion: nil)
+            }
             completion()
           }
         }

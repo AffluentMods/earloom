@@ -332,11 +332,11 @@ class AbsLibraryRepository {
     }
     await _dao.putDetail(id, jsonEncode(copy), _now);
     final meta = AbsJson.map(AbsJson.map(json['media'])['metadata']);
-    final series = AbsJson.maps(meta['series']);
+    final series = AbsJson.maps(meta['series']).where((s) => AbsJson.str(s['id']) != null).toList();
     if (series.isNotEmpty) {
       await _dao.mergeSeries(
         [for (final s in series) AbsJson.series(s, libraryId: AbsJson.str(json['libraryId']))],
-        [for (final s in series) AbsJson.seriesMember(s['id'] as String, id, AbsJson.str(s['sequence']), 0)],
+        [for (final s in series) AbsJson.seriesMember(AbsJson.str(s['id'])!, id, AbsJson.str(s['sequence']), 0)],
       );
     }
   }
@@ -462,17 +462,17 @@ class AbsLibraryRepository {
           for (final b in books)
             if (AbsJson.str(b['id']) != null) AbsJson.item(b),
         ]);
-        final series = AbsJson.maps(json['series']);
+        final series = AbsJson.maps(json['series']).where((s) => AbsJson.str(s['id']) != null).toList();
         await _dao.mergeSeries(
           [for (final s in series) AbsJson.series(s, libraryId: libraryId)],
           [
             for (final s in series)
               for (final (i, b) in AbsJson.maps(s['items']).indexed)
-                if (AbsJson.str(b['id']) != null)
+                if (AbsJson.str(b['id']) case final bookId?)
                   AbsJson.seriesMember(
-                    s['id'] as String,
-                    b['id'] as String,
-                    AbsJson.sequenceIn(b, seriesId: s['id'] as String, seriesName: AbsJson.str(s['name']) ?? ''),
+                    AbsJson.str(s['id'])!,
+                    bookId,
+                    AbsJson.sequenceIn(b, seriesId: AbsJson.str(s['id'])!, seriesName: AbsJson.str(s['name']) ?? ''),
                     i,
                   ),
           ],

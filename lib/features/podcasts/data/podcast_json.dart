@@ -95,6 +95,7 @@ abstract final class PodcastJson {
   }
 
   static List<Chapter> chapters(String json) {
+    if (json.isEmpty || json == '[]') return const [];
     try {
       return [
         for (final (i, c) in AbsJson.maps(jsonDecode(json)).indexed)

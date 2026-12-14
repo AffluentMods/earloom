@@ -372,7 +372,9 @@ final podcastAutomationProvider = Provider<void>((ref) {
   final automation = PodcastAutomation(ref, repository);
   final notifier = ref.read(episodeNotifierProvider);
   notifier.onOpen = (itemId) => unawaited(ref.read(routerProvider).push(AppRoutes.item(itemId)));
-  final sub = repository.newEpisodes.listen((event) => unawaited(automation.onNewEpisodes(event)));
+  final sub = repository.newEpisodes.listen(
+    (event) => unawaited(automation.onNewEpisodes(event).catchError((Object _) {})),
+  );
   // An episode that ends may now be "played": tidy up automatic downloads.
   final finished = ref.listen(playerNoticesProvider, (_, next) {
     if (next.value is BookFinished) unawaited(automation.pruneAll().catchError((Object _) {}));

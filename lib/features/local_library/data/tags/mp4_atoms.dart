@@ -36,7 +36,13 @@ Mp4Extras readMp4Extras(RandomAccessFile file) {
     if (moov == null) return const Mp4Extras();
     final parser = _MoovParser(moov);
     parser.parse();
-    return Mp4Extras(items: parser.items, chapters: _readQuickTimeChapters(file, parser.tracks));
+    List<TagChapter> chapters;
+    try {
+      chapters = _readQuickTimeChapters(file, parser.tracks);
+    } on Object {
+      chapters = const [];
+    }
+    return Mp4Extras(items: parser.items, chapters: chapters);
   } on Object {
     return const Mp4Extras();
   }
@@ -208,6 +214,7 @@ final class _MoovParser {
     for (final box in _children(data, trak.start, trak.end)) {
       switch (box.type) {
         case 'tkhd':
+          if (box.start >= box.end) break;
           final version = data[box.start];
           final idPos = box.start + (version == 1 ? 20 : 12);
           if (idPos + 4 <= box.end) track.id = view.getUint32(idPos);
@@ -229,6 +236,7 @@ final class _MoovParser {
     for (final box in _children(data, mdia.start, mdia.end)) {
       switch (box.type) {
         case 'mdhd':
+          if (box.start >= box.end) break;
           final version = data[box.start];
           if (version == 1 && box.start + 32 <= box.end) {
             track.timescale = view.getUint32(box.start + 20);
@@ -312,6 +320,7 @@ List<TagChapter> _readQuickTimeChapters(RandomAccessFile file, List<_Track> trac
   final chunks = chapterTrack.chunkOffsets;
   for (var r = 0; r < runs.length && offsets.length < sampleCount; r++) {
     final (firstChunk, perChunk) = runs[r];
+    if (firstChunk < 1) continue;
     final lastChunk = r + 1 < runs.length ? runs[r + 1].$1 - 1 : chunks.length;
     for (var chunk = firstChunk; chunk <= lastChunk && chunk - 1 < chunks.length; chunk++) {
       var offset = chunks[chunk - 1];
@@ -328,7 +337,7 @@ List<TagChapter> _readQuickTimeChapters(RandomAccessFile file, List<_Track> trac
   for (var i = 0; i < count; i++) {
     final size = sizeOf(i);
     String? title;
-    if (size >= 2 && offsets[i] + size <= length) {
+    if (size >= 2 && offsets[i] >= 0 && offsets[i] + size <= length) {
       file.setPositionSync(offsets[i]);
       final sample = file.readSync(size > 4096 ? 4096 : size);
       if (sample.length >= 2) {

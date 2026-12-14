@@ -17,7 +17,7 @@ import '../../core/util/dev_log.dart';
 const localSessionBatch = 25;
 
 /// How one attempt ended.
-enum _Outcome { sent, retry, dead, unreachable }
+enum _Outcome { sent, retry, dead, unauthorized, unreachable }
 
 class OutboxFlusher {
   OutboxFlusher({
@@ -35,12 +35,19 @@ class OutboxFlusher {
   final OutboxQueue queue;
   bool _running = false;
   bool _again = false;
+  bool _pendingAll = false;
+  final _pendingAccounts = <String>{};
 
   /// Sends everything that is due, for [accountId] or for every account.
   /// Triggers: the server is reachable again, app foreground, successful
   /// re-auth, every 5 min in the foreground, and right after something was
   /// queued. A call while a flush runs makes that flush go round once more.
   Future<void> flush({String? accountId}) async {
+    if (accountId == null) {
+      _pendingAll = true;
+    } else {
+      _pendingAccounts.add(accountId);
+    }
     if (_running) {
       _again = true;
       return;
@@ -49,10 +56,20 @@ class OutboxFlusher {
     try {
       do {
         _again = false;
-        await queue.coalesce(accountId: accountId);
-        final accounts = accountId == null ? await queue.accountsWithPending() : {accountId};
-        for (final account in accounts) {
-          await _flushAccount(account);
+        final all = _pendingAll;
+        final wanted = {..._pendingAccounts};
+        _pendingAll = false;
+        _pendingAccounts.clear();
+        if (all) {
+          await queue.coalesce();
+          for (final account in await queue.accountsWithPending()) {
+            await _flushAccount(account);
+          }
+        } else {
+          for (final account in wanted) {
+            await queue.coalesce(accountId: account);
+            await _flushAccount(account);
+          }
         }
       } while (_again);
     } finally {
@@ -103,6 +120,10 @@ class OutboxFlusher {
             break;
           case _Outcome.retry:
             blocked.add(entry.itemKey);
+          case _Outcome.unauthorized:
+            // Expired token: stop hammering the server for the rest of this
+            // account's queue until the user signs in again.
+            return;
           case _Outcome.unreachable:
             // No point trying the rest now: they would all time out.
             _onReachability?.call(accountId, false);
@@ -122,6 +143,12 @@ class OutboxFlusher {
       return _Outcome.sent;
     } on AbsFailure catch (e) {
       return _failed(entry, e);
+    } on TypeError catch (e) {
+      await _dead(entry, 'Malformed outbox payload: $e');
+      return _Outcome.dead;
+    } on FormatException catch (e) {
+      await _dead(entry, 'Malformed outbox payload: $e');
+      return _Outcome.dead;
     }
   }
 
@@ -136,14 +163,11 @@ class OutboxFlusher {
       case AbsHttpError(:final status) when status >= 400 && status < 500 && status != 408:
         await _dead(entry, e.details);
         return _Outcome.dead;
-      case AbsUnauthorized() ||
-          AbsRateLimited() ||
-          AbsHttpError() ||
-          AbsUnexpected() ||
-          OidcStateMismatch() ||
-          AbsCancelled():
-        // 401 (sign in again), 429, 5xx: the change is fine, the moment is
-        // not. Try again later.
+      case AbsUnauthorized():
+        await queue.backoff(entry.id, error: e.details);
+        return _Outcome.unauthorized;
+      case AbsRateLimited() || AbsHttpError() || AbsUnexpected() || OidcStateMismatch() || AbsCancelled():
+        // 429, 5xx: the change is fine, the moment is not. Try again later.
         await queue.backoff(entry.id, error: e.details);
         return _Outcome.retry;
     }
@@ -248,12 +272,13 @@ class OutboxFlusher {
       results = (json is Map ? json['results'] as List? : null) ?? const [];
     } on AbsFailure catch (e) {
       final retry = <String>{};
+      var unreachable = false;
       for (final entry in batch.where((e) => rows.containsKey(e.payload['sessionId']))) {
         final outcome = await _failed(entry, e);
-        if (outcome == _Outcome.unreachable) return null;
-        if (outcome == _Outcome.retry) retry.add(entry.itemKey);
+        if (outcome == _Outcome.unreachable) unreachable = true;
+        if (outcome == _Outcome.retry || outcome == _Outcome.unauthorized) retry.add(entry.itemKey);
       }
-      return retry;
+      return unreachable ? null : retry;
     }
     final byId = {
       for (final r in results.whereType<Map<Object?, Object?>>())

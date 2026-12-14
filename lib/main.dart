@@ -27,6 +27,7 @@ import 'features/player/media_browser.dart';
 import 'features/player/offline_session_recorder.dart';
 import 'features/player/player_controller.dart';
 import 'features/player/ui/player_widgets.dart';
+import 'platform/native_bridge.dart';
 import 'core/util/dev_log.dart';
 
 Future<void> main() async {
@@ -48,18 +49,25 @@ Future<void> main() async {
       initialOnboardedProvider.overrideWithValue(onboarded),
     ],
   );
+  // Close any local sessions left open by a crash or kill before playback can
+  // start (Resume shortcut, widget, CarPlay, Android Auto).
+  try {
+    await OfflineSessionRecorder.closeOrphans(offlineDb);
+  } on Object catch (e) {
+    devLog('Orphan sessions not closed: $e');
+  }
   await _startPlayer(container);
+  // Start the iOS native bridge before runApp so CarPlay/Siri background
+  // launches do not wait for a phone window to mount.
+  container.read(nativeBridgeProvider);
   runApp(UncontrolledProviderScope(container: container, child: const EarloomApp()));
-  unawaited(_startOffline(container, globalDb, offlineDb));
+  unawaited(_startOffline(container, globalDb));
 }
 
 /// Downloads, the outbox and the server reachability. Runs after the first
 /// frame: nothing here may delay start-up.
-Future<void> _startOffline(ProviderContainer container, GlobalDb globalDb, OfflineDb offlineDb) async {
+Future<void> _startOffline(ProviderContainer container, GlobalDb globalDb) async {
   try {
-    // Nothing plays yet, so any open local session was cut off by a crash
-    // or a kill: close it and queue it.
-    await OfflineSessionRecorder.closeOrphans(offlineDb);
     final settings = await DownloadSettings.load(globalDb);
     final manager = container.read(downloadManagerProvider);
     if (manager is AbsDownloadManager) {

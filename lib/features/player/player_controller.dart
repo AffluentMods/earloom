@@ -128,7 +128,8 @@ class PlayerPrefsState extends Notifier<PlayerPrefs> {
   @override
   PlayerPrefs build() {
     final engine = ref.watch(playerEngineProvider);
-    unawaited(ref.read(playerStoreProvider).loadPrefs().then((p) => state = p));
+    final sub = engine.prefsStream.listen((p) => state = p);
+    ref.onDispose(sub.cancel);
     return engine.prefs;
   }
 

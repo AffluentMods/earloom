@@ -233,6 +233,7 @@ class _DetailBody extends ConsumerWidget {
                           _Pad(
                             child: _ActionRow(book: book, libraryId: libraryId),
                           ),
+                          _Pad(child: DownloadProgressPanel(itemRef: book.ref)),
                         ],
                       ),
                     ),
@@ -358,7 +359,7 @@ class _DetailBody extends ConsumerWidget {
       case 'web':
         final base = repository!.client.baseUrl;
         await launchUrl(
-          base.replace(path: '${base.path}/item/${book.ref.itemId}'),
+          base.replace(path: '${base.path}/item/${Uri.encodeComponent(book.ref.itemId)}'),
           mode: LaunchMode.externalApplication,
         );
     }
@@ -498,7 +499,7 @@ class _NameLinks extends StatelessWidget {
               // Align, not Container.alignment: inside a Wrap that would
               // stretch each name to a full line of its own.
               child: Container(
-                constraints: const BoxConstraints(minHeight: 32),
+                constraints: BoxConstraints(minHeight: onTap != null ? 48 : 32),
                 padding: const EdgeInsets.symmetric(horizontal: 2, vertical: Space.xs),
                 child: Align(
                   widthFactor: 1,

@@ -112,8 +112,9 @@ FileTags _fromMp4(amr.Mp4Metadata m, RandomAccessFile raf) {
 }
 
 FileTags _fromVorbis(amr.VorbisMetadata m) {
+  final unknowns = {for (final e in m.unknowns.entries) e.key.trim().toUpperCase(): e.value};
   String? first(List<String> values) => values.map(cleanTag).nonNulls.firstOrNull;
-  String? unknown(List<String> keys) => _first(m.unknowns, keys);
+  String? unknown(List<String> keys) => _first(unknowns, keys);
   return FileTags(
     title: first(m.title),
     album: first(m.album),
@@ -132,7 +133,7 @@ FileTags _fromVorbis(amr.VorbisMetadata m) {
     trackNumber: m.trackNumber.where((n) => n > 0).firstOrNull,
     discNumber: (m.discNumber ?? 0) > 0 ? m.discNumber : null,
     duration: _positive(m.duration),
-    chapters: vorbisChapters(m.unknowns),
+    chapters: vorbisChapters(unknowns),
     cover: _cover(m.pictures),
   );
 }
@@ -180,14 +181,15 @@ FileTags _fromStreamOnly(RandomAccessFile raf) {
 /// `CHAPTER001=00:01:02.500` and `CHAPTER001NAME=Title` comments, the chapter
 /// convention for Vorbis comments.
 List<TagChapter> vorbisChapters(Map<String, String> comments) {
+  final upper = {for (final e in comments.entries) e.key.trim().toUpperCase(): e.value};
   final pattern = RegExp(r'^CHAPTER(\d{1,4})$');
   final chapters = <TagChapter>[];
-  for (final entry in comments.entries) {
-    final match = pattern.firstMatch(entry.key.toUpperCase());
+  for (final entry in upper.entries) {
+    final match = pattern.firstMatch(entry.key);
     if (match == null) continue;
     final start = parseClockTime(entry.value);
     if (start == null) continue;
-    final name = comments['CHAPTER${match[1]}NAME'] ?? comments['CHAPTER${match[1]}name'];
+    final name = upper['CHAPTER${match[1]}NAME'];
     chapters.add(TagChapter(start: start, title: cleanTag(name)));
   }
   chapters.sort((a, b) => a.start.compareTo(b.start));
@@ -196,13 +198,14 @@ List<TagChapter> vorbisChapters(Map<String, String> comments) {
 
 /// Parses "HH:MM:SS", "HH:MM:SS.mmm" or "MM:SS.mmm".
 Duration? parseClockTime(String value) {
-  final match = RegExp(r'^\s*(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,9}))?\s*$').firstMatch(value);
+  final match = RegExp(r'^\s*(?:(\d{1,6}):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,9}))?\s*$').firstMatch(value);
   if (match == null) return null;
-  final hours = int.parse(match[1] ?? '0');
-  final minutes = int.parse(match[2]!);
-  final seconds = int.parse(match[3]!);
+  final hours = int.tryParse(match[1] ?? '0');
+  final minutes = int.tryParse(match[2]!);
+  final seconds = int.tryParse(match[3]!);
+  if (hours == null || minutes == null || seconds == null) return null;
   final fraction = match[4] ?? '';
-  final micros = fraction.isEmpty ? 0 : int.parse(fraction.padRight(6, '0').substring(0, 6));
+  final micros = fraction.isEmpty ? 0 : (int.tryParse(fraction.padRight(6, '0').substring(0, 6)) ?? 0);
   return Duration(hours: hours, minutes: minutes, seconds: seconds, microseconds: micros);
 }
 

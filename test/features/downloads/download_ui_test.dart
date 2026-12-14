@@ -228,6 +228,15 @@ void main() {
       expect(find.text(l10n.downloadsEmpty), findsOneWidget);
     });
 
+    testWidgets('waiting for Wi-Fi offers Use mobile data and turns Wi-Fi only off', (tester) async {
+      final manager = FakeDownloadManager({_book.key: _state(DownloadPhase.waitingForWifi)});
+      await _pump(tester, const DownloadsScreen(), manager);
+      expect(find.text(l10n.downloadUseMobileData), findsOneWidget);
+      await tester.tap(find.text(l10n.downloadUseMobileData));
+      await settle(tester);
+      expect(manager.calls, contains('wifiOnly false'));
+    });
+
     testWidgets('remove finished books leaves unfinished ones', (tester) async {
       const second = ItemRef(AbsSource('a1'), 'i2');
       final manager = FakeDownloadManager({

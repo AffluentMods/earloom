@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Affluent Labs LLC
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -117,6 +118,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Single
           return GestureDetector(
             // Swipe down anywhere outside the scrubber to close.
             onVerticalDragUpdate: (d) => setState(() => _drag = math.max(0, _drag + d.delta.dy)),
+            onVerticalDragCancel: () => setState(() => _drag = 0),
             onVerticalDragEnd: (d) {
               if (_drag > 140 || (d.primaryVelocity ?? 0) > 900) {
                 _close();
@@ -311,8 +313,10 @@ class _Cover extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final (now, playing) = ref.watch(playerProvider.select((s) => (s.now, s.playing)));
     if (now == null) return const SizedBox.shrink();
-    // Up to 560 so a tablet gets a cover that fills its space.
-    final size = maxSize.clamp(120.0, 560.0) - Space.lg;
+    // Up to 560 so a tablet gets a cover that fills its space; shrink below
+    // 120 on tight screens/large text so _Controls never overflows.
+    final size = (maxSize - Space.lg).clamp(0.0, 560.0);
+    if (size < 48) return const SizedBox.shrink();
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return AnimatedScale(
       scale: playing || reduceMotion ? 1 : 0.92,
@@ -334,7 +338,9 @@ class _WideControls extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final hasChapters = ref.watch(playerProvider.select((s) => (s.now?.chapters.length ?? 0) > 1));
     if (!withChapters || !hasChapters) {
-      return const Center(child: _Controls(labeled: true));
+      return const Center(
+        child: SingleChildScrollView(child: _Controls(labeled: true)),
+      );
     }
     final scheme = Theme.of(context).colorScheme;
     return Column(
@@ -459,8 +465,8 @@ class _ChapterLine extends ConsumerWidget {
     return InkWell(
       borderRadius: BorderRadius.circular(Radii.cover),
       onTap: () => showChaptersSheet(context),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: Space.xs),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
         child: Row(
           children: [
             Expanded(
@@ -477,6 +483,8 @@ class _ChapterLine extends ConsumerWidget {
                 l10n.playerChapterOf(chapter.index + 1, count),
                 style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
               ),
+              const SizedBox(width: 2),
+              Icon(Icons.chevron_right_rounded, size: 18, color: theme.colorScheme.onSurfaceVariant),
             ],
           ],
         ),
@@ -562,32 +570,41 @@ class _ScrubberState extends ConsumerState<_Scrubber> {
           children: [
             Semantics(
               button: true,
-              label: useChapter ? l10n.playerShowBookTime : l10n.playerShowChapterTime,
+              label: '${formatClock(elapsed)}, ${useChapter ? l10n.playerShowBookTime : l10n.playerShowChapterTime}',
               excludeSemantics: true,
               child: InkWell(
                 onTap: toggleScope,
                 borderRadius: BorderRadius.circular(Radii.pill),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: Space.xs),
-                  child: Text(formatClock(elapsed), style: timeStyle),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Align(
+                    widthFactor: 1,
+                    child: Text(formatClock(elapsed), style: timeStyle),
+                  ),
                 ),
               ),
             ),
             const SizedBox(width: Space.sm),
             Expanded(
-              child: InkWell(
-                onTap: toggleScope,
-                borderRadius: BorderRadius.circular(Radii.pill),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: Space.xs),
-                  child: Text(
-                    useChapter
-                        ? l10n.playerChapterLeft(timeLeftText(l10n, left))
-                        : l10n.playerBookLeft(timeLeftText(l10n, left)),
-                    textAlign: TextAlign.end,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: timeStyle,
+              child: Semantics(
+                button: true,
+                child: InkWell(
+                  onTap: toggleScope,
+                  borderRadius: BorderRadius.circular(Radii.pill),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: Text(
+                        useChapter
+                            ? l10n.playerChapterLeft(timeLeftText(l10n, left))
+                            : l10n.playerBookLeft(timeLeftText(l10n, left)),
+                        textAlign: TextAlign.end,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: timeStyle,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -631,22 +648,21 @@ class _ActionRow extends ConsumerWidget {
         l10n.playerSpeedShort,
       ),
       (
-        sleeping
+        sleeping && sleep is! SleepAtChapterEnd && sleepLeft != null
             ? TextButton.icon(
                 onPressed: () => showSleepSheet(context),
                 style: TextButton.styleFrom(foregroundColor: scheme.primary, minimumSize: const Size(48, 48)),
                 icon: const Icon(Icons.bedtime_rounded),
                 label: Text(
-                  sleep is SleepAtChapterEnd || sleepLeft == null ? '' : formatClock(sleepLeft),
-                  semanticsLabel: sleep is SleepAtChapterEnd || sleepLeft == null
-                      ? l10n.playerSleepAtChapterEnd
-                      : l10n.playerSleepRemaining(formatClock(sleepLeft)),
+                  formatClock(sleepLeft),
+                  semanticsLabel: l10n.playerSleepRemaining(formatClock(sleepLeft)),
                   style: theme.textTheme.labelLarge?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
                 ),
               )
             : IconButton(
-                icon: const Icon(Icons.bedtime_outlined),
-                tooltip: l10n.playerSleepTimer,
+                icon: Icon(sleeping ? Icons.bedtime_rounded : Icons.bedtime_outlined),
+                color: sleeping ? scheme.primary : null,
+                tooltip: sleeping ? l10n.playerSleepAtChapterEnd : l10n.playerSleepTimer,
                 onPressed: () => showSleepSheet(context),
               ),
         l10n.playerSleepShort,
@@ -680,7 +696,7 @@ class _ActionRow extends ConsumerWidget {
         ),
         l10n.playerQueue,
       ),
-      (const OutputButton(), l10n.playerOutputShort),
+      if (Platform.isAndroid || Platform.isIOS) (const OutputButton(), l10n.playerOutputShort),
     ];
     // Six buttons need about 340 points; narrower phones scale the row
     // down instead of overflowing.

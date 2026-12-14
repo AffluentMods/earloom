@@ -13,6 +13,7 @@ import 'player_widgets.dart';
 
 Future<void> showSpeedSheet(BuildContext context) => showModalBottomSheet<void>(
   context: context,
+  isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: true,
   builder: (_) => const SpeedSheet(),
@@ -36,8 +37,8 @@ class SpeedSheet extends ConsumerWidget {
       engine.setSpeed(value);
     }
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl),
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl + MediaQuery.paddingOf(context).bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -12,8 +12,17 @@ class RedactingLogger extends Interceptor {
   final void Function(String line) _sink;
 
   static const redacted = '<redacted>';
-  static const _secretHeaders = {'authorization', 'x-refresh-token', 'cookie', 'set-cookie'};
-  static const _secretFields = {'password', 'accessToken', 'refreshToken', 'token', 'newPassword'};
+  static const _secretHeaderTokens = ['auth', 'token', 'secret', 'key', 'cookie', 'password', 'session'];
+  static const _secretFields = {
+    'password',
+    'oldpassword',
+    'newpassword',
+    'accesstoken',
+    'refreshtoken',
+    'token',
+    'secret',
+    'client_secret',
+  };
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
@@ -37,14 +46,20 @@ class RedactingLogger extends Interceptor {
 
   @visibleForTesting
   static Map<String, Object?> redactHeaders(Map<String, Object?> headers) => {
-    for (final e in headers.entries) e.key: _secretHeaders.contains(e.key.toLowerCase()) ? redacted : e.value,
+    for (final e in headers.entries) e.key: _isSecretHeader(e.key) ? redacted : e.value,
   };
+
+  static bool _isSecretHeader(String name) {
+    final lower = name.toLowerCase();
+    return _secretHeaderTokens.any(lower.contains);
+  }
 
   @visibleForTesting
   static Object? redactBody(Object? data) {
     if (data is Map) {
       return {
-        for (final e in data.entries) e.key: _secretFields.contains(e.key.toString()) ? redacted : redactBody(e.value),
+        for (final e in data.entries)
+          e.key: _secretFields.contains(e.key.toString().toLowerCase()) ? redacted : redactBody(e.value),
       };
     }
     if (data is List) return data.map(redactBody).toList();

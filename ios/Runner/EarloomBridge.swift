@@ -14,13 +14,19 @@ final class EarloomBridge {
   static let channelName = "com.affluentlabs.earloom/native"
 
   private var channel: FlutterMethodChannel?
+  private var ready = false
   private var pending: [(method: String, arguments: Any?, done: ((Any?) -> Void)?)] = []
 
   var isAttached: Bool { channel != nil }
 
   func attach(_ messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(name: EarloomBridge.channelName, binaryMessenger: messenger)
-    channel.setMethodCallHandler { call, result in
+    channel.setMethodCallHandler { [weak self] call, result in
+      if call.method == "ready" {
+        self?.markReady()
+        result(nil)
+        return
+      }
       if call.method == "showOutputPicker" {
         result(OutputPicker.show())
         return
@@ -28,6 +34,10 @@ final class EarloomBridge {
       SleepActivity.handle(call, result)
     }
     self.channel = channel
+  }
+
+  private func markReady() {
+    ready = true
     let queued = pending
     pending.removeAll()
     for call in queued {
@@ -38,7 +48,7 @@ final class EarloomBridge {
   /// Calls the app. [done] receives the result, or nil when the call failed.
   func send(_ method: String, _ arguments: Any? = nil, _ done: ((Any?) -> Void)? = nil) {
     DispatchQueue.main.async {
-      guard let channel = self.channel else {
+      guard self.ready, let channel = self.channel else {
         self.pending.append((method, arguments, done))
         return
       }

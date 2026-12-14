@@ -95,8 +95,7 @@ class _ChaptersSheetState extends ConsumerState<ChaptersSheet> {
           padding: EdgeInsets.fromLTRB(Space.xl, widget.embedded ? Space.lg : 0, Space.xl, Space.sm),
           sliver: SliverToBoxAdapter(child: Text(l10n.playerChapters, style: theme.textTheme.titleLarge)),
         ),
-        SliverFixedExtentList.builder(
-          itemExtent: _rowHeight,
+        SliverList.builder(
           itemCount: chapters.length,
           itemBuilder: (context, i) {
             final c = chapters[i];

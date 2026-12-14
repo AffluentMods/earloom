@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Affluent Labs LLC
 
+import 'dart:async';
+
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -91,6 +94,9 @@ class _Bar extends ConsumerWidget {
                           child: Semantics(
                             button: true,
                             label: l10n.playerOpen,
+                            customSemanticsActions: {
+                              CustomSemanticsAction(label: l10n.playerStop): () => unawaited(engine.stop()),
+                            },
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -116,16 +122,16 @@ class _Bar extends ConsumerWidget {
                         ),
                         IconTheme(
                           data: IconThemeData(color: scheme.onSecondaryContainer),
-                          child: SkipButton(seconds: skipBack, forward: false, size: 30, onPressed: engine.skipBack),
+                          child: SkipButton(seconds: skipBack, forward: false, size: 34, onPressed: engine.skipBack),
                         ),
-                        const PlayPauseButton(size: 52, filled: false),
+                        PlayPauseButton(size: 52, filled: false, foregroundColor: scheme.onSecondaryContainer),
                         if (wide)
                           IconTheme(
                             data: IconThemeData(color: scheme.onSecondaryContainer),
                             child: SkipButton(
                               seconds: skipForward,
                               forward: true,
-                              size: 30,
+                              size: 34,
                               onPressed: engine.skipForward,
                             ),
                           ),

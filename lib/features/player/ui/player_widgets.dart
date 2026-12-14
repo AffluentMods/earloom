@@ -73,9 +73,10 @@ class NowPlayingTheme extends ConsumerWidget {
 
 /// The play/pause button. Shows a ring while audio loads.
 class PlayPauseButton extends ConsumerWidget {
-  const PlayPauseButton({super.key, this.size = 84, this.filled = true});
+  const PlayPauseButton({super.key, this.size = 84, this.filled = true, this.foregroundColor});
   final double size;
   final bool filled;
+  final Color? foregroundColor;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -101,7 +102,7 @@ class PlayPauseButton extends ConsumerWidget {
         : IconButton(
             onPressed: () => ref.read(playerEngineProvider).togglePlayPause(),
             tooltip: playing ? l10n.playerPause : l10n.playerPlay,
-            style: IconButton.styleFrom(minimumSize: Size.square(size)),
+            style: IconButton.styleFrom(minimumSize: Size.square(size), foregroundColor: foregroundColor),
             icon: icon,
           );
     return SizedBox.square(
@@ -152,6 +153,7 @@ class SkipButton extends StatelessWidget {
             padding: EdgeInsets.only(top: size * 0.11),
             child: Text(
               '$seconds',
+              textScaler: TextScaler.noScaling,
               style: theme.textTheme.labelSmall?.copyWith(
                 color: IconTheme.of(context).color ?? theme.colorScheme.onSurface,
                 fontSize: size * 0.25,

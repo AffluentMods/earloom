@@ -63,6 +63,7 @@ class Reachability {
   Timer? _recheck;
   Future<ServerReach>? _inflight;
   int _generation = 0;
+  bool _disposed = false;
 
   ServerReach get value => _value;
   Stream<ServerReach> get changes => _changes.stream;
@@ -73,6 +74,7 @@ class Reachability {
 
   /// Switches to another server (or none) and checks it.
   Future<ServerReach> setServer(Uri? baseUrl, {Map<String, String> headers = const {}}) {
+    if (_disposed) return Future.value(_value);
     _generation++;
     _baseUrl = baseUrl;
     _headers = headers;
@@ -86,11 +88,11 @@ class Reachability {
   /// Pings now. Concurrent callers share one ping.
   Future<ServerReach> check() {
     final base = _baseUrl;
-    if (base == null) return Future.value(_value);
+    if (_disposed || base == null) return Future.value(_value);
     final generation = _generation;
     return _inflight ??= () async {
       final ok = await _ping(base, _headers);
-      if (generation != _generation) return _value;
+      if (_disposed || generation != _generation) return _value;
       _inflight = null;
       _set(ok ? ServerReach.online : ServerReach.offline);
       _recheck?.cancel();
@@ -104,7 +106,7 @@ class Reachability {
 
   /// A request got an answer: the server is reachable.
   void reportSuccess() {
-    if (_value == ServerReach.online) return;
+    if (_disposed || _value == ServerReach.online) return;
     _recheck?.cancel();
     _set(ServerReach.online);
   }
@@ -116,6 +118,8 @@ class Reachability {
   }
 
   void dispose() {
+    _disposed = true;
+    _generation++;
     _recheck?.cancel();
     unawaited(_changes.close());
   }

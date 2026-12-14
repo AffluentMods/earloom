@@ -26,6 +26,19 @@ class RecordingEvents implements TokenEvents {
   void needsReauth(String accountId) => reauth.add(accountId);
 }
 
+class _ClearingEvents implements TokenEvents {
+  _ClearingEvents(this.store);
+  final MemorySecureStore store;
+
+  @override
+  void tokensRotated(String accountId) {
+    unawaited(store.deleteTokens(accountId));
+  }
+
+  @override
+  void needsReauth(String accountId) {}
+}
+
 Map<String, Object?> loginBody(String access, String refresh) => {
   'user': {
     'id': 'u1',
@@ -213,10 +226,53 @@ void main() {
       await api.get<Object?>('https://books.example.com/api/me');
       expect(adapter.requests.single.headers['CF-Access-Client-Id'], 'abc');
     });
+
+    test('does not retry with a null header when tokens are cleared during refresh', () async {
+      final stale = fakeJwt(exp: now.add(const Duration(hours: 1)), id: 'stale');
+      await store.writeTokens('a1', access: stale, refresh: 'r0');
+      final (refreshDio, _) = fakeDio((r) async => FakeResponse.json(200, loginBody('new-access', 'r1')));
+      final refresher = TokenRefresher(
+        store: store,
+        events: _ClearingEvents(store),
+        clock: () => now,
+        apiFor: (_) async => AbsAuthApi(base, dio: refreshDio),
+      );
+      var calls = 0;
+      final (api, _) = fakeDio((r) async {
+        calls++;
+        return const FakeResponse(401, 'Unauthorized');
+      });
+      api.interceptors.add(AuthInterceptor(accountId: 'a1', store: store, refresher: refresher, retryDio: api));
+      await expectLater(api.get<Object?>('https://books.example.com/api/me'), throwsA(isA<DioException>()));
+      expect(calls, 1);
+    });
+  });
+
+  group('AbsAuthApi.startOidc', () {
+    test('rejects non-HTTP redirect schemes and resolves relative redirects', () async {
+      final pkce = OidcPkce.generate();
+      final (badDio, _) = fakeDio(
+        (r) async => const FakeResponse(302, '', {
+          'location': ['javascript:alert(1)'],
+        }),
+      );
+      await expectLater(
+        AbsAuthApi(base, dio: badDio).startOidc(pkce: pkce, redirectUri: 'earloom://oauth'),
+        throwsA(isA<AbsUnexpected>()),
+      );
+
+      final (relDio, _) = fakeDio(
+        (r) async => const FakeResponse(302, '', {
+          'location': ['/oidc/authorize?state=1'],
+        }),
+      );
+      final start = await AbsAuthApi(base, dio: relDio).startOidc(pkce: pkce, redirectUri: 'earloom://oauth');
+      expect(start.authorizationUrl, Uri.parse('https://books.example.com/oidc/authorize?state=1'));
+    });
   });
 
   group('RedactingLogger', () {
-    test('never prints a token, cookie or password', () async {
+    test('never prints a token, cookie, custom secret header or password', () async {
       // Made-up markers, built at run time so secret scanners do not take
       // this test for a leaked login. The test checks none of them reaches
       // the log.
@@ -229,14 +285,22 @@ void main() {
       api.interceptors.add(RedactingLogger(sink: lines.add));
       await api.post<Object?>(
         'https://books.example.com/login?token=${marker(5)}',
-        data: {'username': 'affluent', passwordField: marker(1)},
+        data: {'username': 'affluent', passwordField: marker(1), 'OldPassword': marker(6)},
         options: Options(
-          headers: {'Authorization': 'Bearer ${marker(2)}', 'x-refresh-token': marker(3), 'cookie': marker(4)},
+          headers: {
+            'Authorization': 'Bearer ${marker(2)}',
+            'x-refresh-token': marker(3),
+            'cookie': marker(4),
+            'CF-Access-Client-Secret': marker(7),
+            'X-Api-Key': marker(8),
+            'Accept': 'application/json',
+          },
         ),
       );
       final log = lines.join('\n');
       expect(log, isNot(contains('redact-me')));
       expect(log, contains('affluent'));
+      expect(log, contains('application/json'));
     });
   });
 }

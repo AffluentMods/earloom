@@ -309,7 +309,16 @@ Future<void> showDownloadOptions(
                   action(Icons.play_arrow_rounded, l10n.downloadResume, () => manager.resume(state.key)),
                   action(Icons.close_rounded, l10n.downloadCancel, () => manager.cancel(state.key), destructive: true),
                 ],
-                DownloadPhase.queued || DownloadPhase.waitingForWifi || DownloadPhase.downloading => [
+                DownloadPhase.waitingForWifi => [
+                  action(
+                    Icons.signal_cellular_alt_rounded,
+                    l10n.downloadUseMobileData,
+                    () => ref.read(downloadSettingsProvider.notifier).update((s) => s.copyWith(wifiOnly: false)),
+                  ),
+                  action(Icons.pause_rounded, l10n.downloadPause, () => manager.pause(state.key)),
+                  action(Icons.close_rounded, l10n.downloadCancel, () => manager.cancel(state.key), destructive: true),
+                ],
+                DownloadPhase.queued || DownloadPhase.downloading => [
                   action(Icons.pause_rounded, l10n.downloadPause, () => manager.pause(state.key)),
                   action(Icons.close_rounded, l10n.downloadCancel, () => manager.cancel(state.key), destructive: true),
                 ],

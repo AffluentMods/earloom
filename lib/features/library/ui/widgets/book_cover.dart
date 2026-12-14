@@ -98,23 +98,23 @@ class BookCover extends ConsumerWidget {
         children: [
           cover,
           if (showBadge)
-            Positioned(
-              left: Space.sm,
-              bottom: Space.sm,
+            PositionedDirectional(
+              start: Space.sm,
+              top: Space.sm,
               child: DownloadedBadge(itemRef: book.ref, size: (size * 0.15).clamp(18.0, 24.0)),
             ),
           if (showPhone)
-            Positioned(
-              left: Space.sm,
-              bottom: Space.sm,
+            PositionedDirectional(
+              start: Space.sm,
+              top: Space.sm,
               child: PhoneBookBadge(size: (size * 0.15).clamp(18.0, 24.0)),
             ),
           // Finished: a check in the corner. In progress: a thin bar along
           // the bottom of the cover, which reads at a glance (a small ring
           // looked like a loading spinner).
           if (showRing && progress.isFinished)
-            Positioned(
-              right: Space.sm,
+            PositionedDirectional(
+              end: Space.sm,
               bottom: Space.sm,
               child: ProgressBadge(progress: progress, size: (size * 0.2).clamp(22.0, 32.0)),
             )

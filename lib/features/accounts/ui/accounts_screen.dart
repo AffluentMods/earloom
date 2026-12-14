@@ -10,13 +10,14 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../../app/providers.dart' show offlineDbProvider;
 import '../../../app/theme/tokens.dart';
 import '../../../core/db/global_db.dart';
 import '../../../core/ui/adaptive.dart';
 import '../../../core/ui/states.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../data/account_session.dart';
-import '../../downloads/data/offline_providers.dart' show removeAccountOfflineData;
+import '../../downloads/data/offline_providers.dart' show downloadManagerProvider, removeAccountOfflineData;
 import '../data/accounts_repository.dart';
 import '../../../core/util/dev_log.dart';
 
@@ -118,9 +119,13 @@ class _AccountTile extends ConsumerWidget {
       case _Action.remove:
         final confirmed = await _confirmRemove(context);
         if (confirmed != true) return;
+        // Capture offline dependencies before removing the account, since
+        // removing it unmounts this tile and disposes its WidgetRef.
+        final offlineDb = ref.read(offlineDbProvider);
+        final downloadManager = ref.read(downloadManagerProvider);
         await repository.remove(account.id);
         try {
-          await removeAccountOfflineData(ref, account.id);
+          await removeAccountOfflineData(offlineDb, downloadManager, account.id);
         } on Object catch (e) {
           // Best effort: what is left can no longer sync and is harmless.
           devLog('Offline data of a removed account not cleared: $e');

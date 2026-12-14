@@ -77,7 +77,9 @@ class DownloadedPlayback {
     if (snapshot == null) return false;
     final support = await _supportDir();
     final paths = DownloadPaths(support);
-    for (final f in await _db.filesOf(ref.key)) {
+    final files = await _db.filesOf(ref.key);
+    if (files.isEmpty) return false;
+    for (final f in files) {
       if (!await paths.file(f.localPath).exists()) return false;
     }
     return true;

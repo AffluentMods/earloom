@@ -120,6 +120,12 @@ class DownloadControls extends ConsumerWidget {
                 icon: const Icon(Icons.play_arrow_rounded),
                 label: Text(l10n.downloadResume),
               ),
+              DownloadPhase.waitingForWifi => FilledButton.tonalIcon(
+                onPressed: () =>
+                    run(() => ref.read(downloadSettingsProvider.notifier).update((s) => s.copyWith(wifiOnly: false))),
+                icon: const Icon(Icons.signal_cellular_alt_rounded),
+                label: Text(l10n.downloadUseMobileData),
+              ),
               DownloadPhase.failed => FilledButton.tonalIcon(
                 onPressed: () => run(() => manager.resume(state.key)),
                 icon: const Icon(Icons.refresh_rounded),

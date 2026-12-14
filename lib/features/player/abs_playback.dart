@@ -331,6 +331,7 @@ final class AbsProgressSink implements ProgressSink {
   /// Sessions this phone opened. Their progress events come back over the
   /// socket and must not be mistaken for another device.
   static final _own = <String>{};
+  static const _maxOwnSessions = 200;
   static bool isOwnSession(String id) => _own.contains(id);
 
   final AbsPlaybackApi api;
@@ -343,6 +344,7 @@ final class AbsProgressSink implements ProgressSink {
   Duration _unsent = Duration.zero;
   Duration _lastSynced;
   bool _closed = false;
+  Future<void> _tail = Future<void>.value();
 
   /// The server forgot the session (restart, another device of this user):
   /// further syncs are pointless. The engine reopens a session on the next
@@ -360,8 +362,19 @@ final class AbsProgressSink implements ProgressSink {
     'timeListened': _secs(listened),
   };
 
+  /// Serializes report/close calls so concurrent syncs never double-report
+  /// or zero out _unsent while another call is in flight.
+  Future<void> _serial(Future<void> Function() action) {
+    final next = _tail.then((_) => action());
+    _tail = next.catchError((Object _) {});
+    return next;
+  }
+
   @override
-  Future<void> report({required Duration position, required Duration listened, required bool isPlaying}) async {
+  Future<void> report({required Duration position, required Duration listened, required bool isPlaying}) =>
+      _serial(() => _report(position: position, listened: listened));
+
+  Future<void> _report({required Duration position, required Duration listened}) async {
     if (_closed) return;
     if (isOffline) {
       await _recorder!.record(position: position, listened: listened);
@@ -428,7 +441,9 @@ final class AbsProgressSink implements ProgressSink {
   }
 
   @override
-  Future<void> close({required Duration position}) async {
+  Future<void> close({required Duration position}) => _serial(() => _close(position: position));
+
+  Future<void> _close({required Duration position}) async {
     if (_closed) return;
     _closed = true;
     try {
@@ -448,6 +463,9 @@ final class AbsProgressSink implements ProgressSink {
     } on AbsFailure {
       // The server closes idle sessions itself.
     } finally {
+      if (_own.length > _maxOwnSessions) {
+        _own.remove(_own.first);
+      }
       api.dispose();
     }
   }

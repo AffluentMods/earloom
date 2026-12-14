@@ -1233,6 +1233,14 @@
   "@settingsPlaybackBody": {
     "description": "Settings row description."
   },
+  "settingsDownloads": "Downloads",
+  "@settingsDownloads": {
+    "description": "Settings section."
+  },
+  "settingsDownloadsBody": "Wi-Fi or mobile data, automatic downloads, storage limit",
+  "@settingsDownloadsBody": {
+    "description": "Settings row description."
+  },
   "settingsAppearance": "Appearance",
   "@settingsAppearance": {
     "description": "Settings section."
@@ -1377,6 +1385,10 @@
   "downloadWaitingWifi": "Waiting for Wi-Fi",
   "@downloadWaitingWifi": {
     "description": "Download state: Wi-Fi only is on and there is no Wi-Fi."
+  },
+  "downloadUseMobileData": "Use mobile data",
+  "@downloadUseMobileData": {
+    "description": "Button: turn off Wi-Fi only so downloads can run on mobile data."
   },
   "downloadQueued": "Queued",
   "@downloadQueued": {

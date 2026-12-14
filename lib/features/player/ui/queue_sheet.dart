@@ -63,7 +63,16 @@ class QueueSheet extends ConsumerWidget {
               return Dismissible(
                 key: ValueKey(e.ref.key),
                 direction: DismissDirection.endToStart,
-                background: ColoredBox(color: scheme.errorContainer),
+                background: ColoredBox(
+                  color: scheme.errorContainer,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(end: Space.xl),
+                      child: Icon(Icons.delete_outline_rounded, color: scheme.onErrorContainer),
+                    ),
+                  ),
+                ),
                 onDismissed: (_) => engine.removeFromQueue(e.ref),
                 child: Material(
                   type: MaterialType.transparency,
@@ -82,9 +91,9 @@ class QueueSheet extends ConsumerWidget {
                         ),
                         ReorderableDragStartListener(
                           index: i,
-                          child: const Padding(
-                            padding: EdgeInsets.all(Space.sm),
-                            child: Icon(Icons.drag_handle_rounded),
+                          child: const SizedBox.square(
+                            dimension: 48,
+                            child: Center(child: Icon(Icons.drag_handle_rounded)),
                           ),
                         ),
                       ],

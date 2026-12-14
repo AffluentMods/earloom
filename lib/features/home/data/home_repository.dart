@@ -48,9 +48,13 @@ class HomeRepository {
     return _library.watchShelvesJson(libraryId).switchMap((json) {
       final raw = _decode(json);
       final ids = <String>{
-        for (final shelf in raw)
+        for (final shelf in raw) ...[
           if (shelf['type'] == 'book' || shelf['type'] == 'podcast')
             for (final e in AbsJson.maps(shelf['entities'])) ?AbsJson.str(e['id']),
+          if (shelf['type'] == 'series')
+            for (final s in AbsJson.maps(shelf['entities']))
+              for (final b in AbsJson.maps(s['books'])) ?AbsJson.str(b['id']),
+        ],
       }.toList();
       return _library.db.catalogDao.watchItemsByIds(ids).map((rows) {
         final byId = {for (final r in rows) r.item.id: AbsJson.summary(_library.source, r.item, r.progress)};

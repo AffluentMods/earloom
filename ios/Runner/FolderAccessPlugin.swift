@@ -96,7 +96,10 @@ final class FolderAccessPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegat
     }
 
     private func topViewController() -> UIViewController? {
-        var top = registrar?.viewController?.view.window?.rootViewController ?? registrar?.viewController
+        let keyRoot = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }
+            .first
+        var top = registrar?.viewController?.view.window?.rootViewController ?? registrar?.viewController ?? keyRoot
         while let presented = top?.presentedViewController {
             top = presented
         }

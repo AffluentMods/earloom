@@ -60,6 +60,9 @@ class AuthInterceptor extends Interceptor {
       }
     }
     final fresh = await _store.readAccess(accountId);
+    // Tokens may have been cleared concurrently (for example by sign-out);
+    // never retry with a null header.
+    if (fresh == null || fresh.isEmpty) return handler.next(err);
     request.headers['Authorization'] = 'Bearer $fresh';
     request.extra[_sentKey] = fresh;
     request.extra[_retriedKey] = true;

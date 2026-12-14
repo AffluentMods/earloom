@@ -169,13 +169,17 @@ class _Body extends ConsumerWidget {
                         child: InkWell(
                           onTap: onOpenShow,
                           borderRadius: BorderRadius.circular(Space.sm),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: Space.xs),
-                            child: Text(
-                              e.showTitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: text.labelLarge?.copyWith(color: scheme.primary),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(minHeight: onOpenShow != null ? 48 : 0),
+                            child: Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              widthFactor: 1,
+                              child: Text(
+                                e.showTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: text.labelLarge?.copyWith(color: scheme.onSurfaceVariant),
+                              ),
                             ),
                           ),
                         ),
@@ -407,7 +411,7 @@ class _Action extends StatelessWidget {
                 Text(
                   label,
                   textAlign: TextAlign.center,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.labelMedium?.copyWith(color: color),
                 ),

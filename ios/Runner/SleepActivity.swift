@@ -7,7 +7,19 @@ import Foundation
 
 /// Starts, updates and ends the sleep timer Live Activity when the app asks
 /// (lib/platform/native_bridge.dart). Local updates only, no push tokens.
+@MainActor
 enum SleepActivity {
+  private static var tail: Task<Void, Never>?
+
+  private static func enqueue(_ work: @escaping @MainActor () async -> Void, done: @escaping FlutterResult) {
+    let previous = tail
+    tail = Task { @MainActor in
+      await previous?.value
+      await work()
+      done(nil)
+    }
+  }
+
   static func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
     let args = call.arguments as? [String: Any] ?? [:]
     switch call.method {
@@ -15,15 +27,9 @@ enum SleepActivity {
       let title = args["title"] as? String ?? ""
       let remaining = (args["remainingSeconds"] as? NSNumber)?.intValue ?? 0
       let paused = (args["paused"] as? NSNumber)?.boolValue ?? false
-      Task {
-        await show(title: title, remaining: remaining, paused: paused)
-        result(nil)
-      }
+      enqueue({ await show(title: title, remaining: remaining, paused: paused) }, done: result)
     case "sleepActivityEnd":
-      Task {
-        await endAll()
-        result(nil)
-      }
+      enqueue({ await endAll() }, done: result)
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -38,8 +44,11 @@ enum SleepActivity {
     )
     let content = ActivityContent(state: state, staleDate: state.endsAt.addingTimeInterval(60))
     if let current = Activity<SleepTimerAttributes>.activities.first {
-      await current.update(content)
-      return
+      if current.attributes.title == title {
+        await current.update(content)
+        return
+      }
+      await endAll()
     }
     do {
       _ = try Activity.request(attributes: SleepTimerAttributes(title: title), content: content, pushType: nil)

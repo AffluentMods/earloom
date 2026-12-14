@@ -19,18 +19,28 @@ class ListeningLog {
   /// each piece to its bucket.
   static List<({String day, int hour, double seconds, double bookSeconds})> split(ListeningSpan span) {
     final pieces = <({String day, int hour, double seconds, double bookSeconds})>[];
-    final total = span.listened.inMicroseconds;
-    if (total <= 0) return pieces;
+    final listenedUs = span.listened.inMicroseconds;
+    if (listenedUs <= 0) return pieces;
     var from = span.start.toLocal();
     final end = span.end.toLocal();
-    while (from.isBefore(end)) {
-      final nextHour = DateTime(from.year, from.month, from.day, from.hour + 1);
-      final to = nextHour.isBefore(end) ? nextHour : end;
-      final part = to.difference(from).inMicroseconds / total;
+    final wallTotal = end.difference(from).inMicroseconds;
+    if (wallTotal <= 0) {
       pieces.add((
         day: dayKey(from),
         hour: from.hour,
-        seconds: span.listened.inMicroseconds * part / 1e6,
+        seconds: listenedUs / 1e6,
+        bookSeconds: span.bookTime.inMicroseconds / 1e6,
+      ));
+      return pieces;
+    }
+    while (from.isBefore(end)) {
+      final nextHour = DateTime(from.year, from.month, from.day, from.hour + 1);
+      final to = nextHour.isBefore(end) ? nextHour : end;
+      final part = to.difference(from).inMicroseconds / wallTotal;
+      pieces.add((
+        day: dayKey(from),
+        hour: from.hour,
+        seconds: listenedUs * part / 1e6,
         bookSeconds: span.bookTime.inMicroseconds * part / 1e6,
       ));
       from = to;

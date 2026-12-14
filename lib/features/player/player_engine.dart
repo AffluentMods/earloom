@@ -235,6 +235,7 @@ class PlayerEngine {
   late final StreamSubscription<BackendSignal> _signals;
   final _snapshots = StreamController<PlayerSnapshot>.broadcast();
   final _notices = StreamController<PlayerNotice>.broadcast();
+  final _prefsStream = StreamController<PlayerPrefs>.broadcast();
 
   PlayerSnapshot _value = PlayerSnapshot.empty;
   PlayerPrefs _prefs = const PlayerPrefs();
@@ -250,13 +251,21 @@ class PlayerEngine {
   int _openId = 0;
   DateTime? _lastReloadAt;
   bool _finishing = false;
+  bool _ticking = false;
+  Duration? _pendingSeek;
   int _lastChapter = -1;
   double _volume = 1;
 
   PlayerSnapshot get value => _value;
   Stream<PlayerSnapshot> get snapshots => _snapshots.stream;
   Stream<PlayerNotice> get notices => _notices.stream;
+  Stream<PlayerPrefs> get prefsStream => _prefsStream.stream;
   PlayerPrefs get prefs => _prefs;
+
+  void _setPrefs(PlayerPrefs next) {
+    _prefs = next;
+    if (!_prefsStream.isClosed) _prefsStream.add(next);
+  }
 
   void _emit(PlayerSnapshot next) {
     _value = next;
@@ -269,7 +278,7 @@ class PlayerEngine {
 
   /// Loads settings, the queue and the last book (paused, not loaded).
   Future<void> restore() async {
-    _prefs = await _store.loadPrefs();
+    _setPrefs(await _store.loadPrefs());
     final queue = await _store.loadQueue();
     final last = await _store.loadLast();
     if (_value.hasBook) {
@@ -303,10 +312,11 @@ class PlayerEngine {
 
   Future<void> updatePrefs(PlayerPrefs prefs) async {
     final old = _prefs;
-    _prefs = prefs;
+    _setPrefs(prefs);
     await _store.savePrefs(prefs);
     if (old.skipSilence != prefs.skipSilence) await _backend.setSkipSilence(prefs.skipSilence);
     if (old.boostDecibels != prefs.boostDecibels) await _backend.setBoost(prefs.boostDecibels);
+    if (old.lockScreenChapter != prefs.lockScreenChapter && _value.hasBook) _emit(_value);
     final ref = _value.now?.ref;
     if (ref == null) return;
     final defaultChanged = ref.episodeId != null
@@ -364,7 +374,10 @@ class PlayerEngine {
       _notice(PlaybackFailed('$e'));
       return;
     }
-    if (id != _openId) return;
+    if (id != _openId) {
+      await _safe(() => book.sink.close(position: decision.position));
+      return;
+    }
     await _load(book, decision.position, autoplay: autoplay, id: id);
     if (decision.fromOtherDevice && decision.undoTo != null) _notice(PickedUpElsewhere(decision.undoTo!));
   }
@@ -377,17 +390,25 @@ class PlayerEngine {
       wholeBookTitle: chapterNames.wholeBook,
     );
     final speed = await _speedFor(book.ref);
+    if (id != _openId) {
+      await _safe(() => book.sink.close(position: start));
+      return;
+    }
     final total = map.total;
     // A finished book (or one within a second of its end) starts over.
     final from = start >= total - const Duration(seconds: 1) ? Duration.zero : start;
     _book = book;
     _map = map;
     _finishing = false;
+    _pendingSeek = null;
     _listened = Duration.zero;
     _lastReportAt = _now();
     _sessionId = '${book.ref.key}@${_now().millisecondsSinceEpoch}';
     _pausedAt = null;
     _lastChapter = chapterIndexAt(chapters, from);
+    final sameBook = _value.now?.ref == book.ref;
+    final sleep = (!sameBook && _value.sleep is SleepAtChapterEnd) ? const SleepOff() : _value.sleep;
+    final sleepRemaining = sleep is SleepOff ? null : _value.sleepRemaining;
     _emit(
       PlayerSnapshot(
         now: NowPlaying(
@@ -405,8 +426,8 @@ class PlayerEngine {
         position: from,
         speed: speed,
         buffering: true,
-        sleep: _value.sleep,
-        sleepRemaining: _value.sleepRemaining,
+        sleep: sleep,
+        sleepRemaining: sleepRemaining,
         queue: _value.queue,
       ),
     );
@@ -438,11 +459,14 @@ class PlayerEngine {
   // Transport ---------------------------------------------------------------
 
   Future<void> play({bool smartRewind = true}) async {
-    if (!_value.hasBook) return;
+    if (!_value.hasBook || _value.playing) return;
     if (!_value.loaded || _book == null) {
-      await playItem(_value.now!.ref);
+      final seekTo = _pendingSeek;
+      _pendingSeek = null;
+      await playItem(_value.now!.ref, startAt: seekTo);
       return;
     }
+    _finishing = false;
     if (_value.position >= _value.duration - const Duration(seconds: 1)) {
       await _seekBackend(Duration.zero);
     } else if (smartRewind && _prefs.smartRewind && _pausedAt != null) {
@@ -479,8 +503,11 @@ class PlayerEngine {
 
   Future<void> seek(Duration position) async {
     if (!_value.hasBook) return;
+    _finishing = false;
     if (!_value.loaded) {
-      _emit(_value.copyWith(position: _clamp(position)));
+      final clamped = _clamp(position);
+      _pendingSeek = clamped;
+      _emit(_value.copyWith(position: clamped));
       return;
     }
     await _seekBackend(position);
@@ -523,13 +550,13 @@ class PlayerEngine {
       if (_prefs.speedPerBook && hooks != null) {
         await hooks.saveShowSpeed(ref!, s);
       } else {
-        _prefs = _prefs.copyWith(podcastSpeed: s);
+        _setPrefs(_prefs.copyWith(podcastSpeed: s));
         await _store.savePrefs(_prefs);
       }
     } else if (_prefs.speedPerBook && ref != null) {
       await _store.saveSpeed(ref, s);
     } else if (!_prefs.speedPerBook) {
-      _prefs = _prefs.copyWith(defaultSpeed: s);
+      _setPrefs(_prefs.copyWith(defaultSpeed: s));
       await _store.savePrefs(_prefs);
     }
   }
@@ -551,8 +578,11 @@ class PlayerEngine {
   }
 
   /// Stops playback, reports and closes the book, and clears the player.
-  Future<void> stop() async {
+  /// Pass [clearLast]: false when the system is tearing down the task while
+  /// paused so the user keeps their Resume target on next launch.
+  Future<void> stop({bool clearLast = true}) async {
     _openId++;
+    _pendingSeek = null;
     final book = _book;
     if (_value.playing) await _pauseBackend();
     if (book != null) await _closeBook(book);
@@ -560,8 +590,13 @@ class PlayerEngine {
     _book = null;
     _map = TrackMap(const []);
     _stopTicker();
-    await _store.saveLast(null);
-    _emit(PlayerSnapshot(speed: _prefs.defaultSpeed, queue: _value.queue));
+    if (clearLast) {
+      await _store.saveLast(null);
+      _emit(PlayerSnapshot(speed: _prefs.defaultSpeed, queue: _value.queue));
+    } else {
+      await _saveLast();
+      _emit(_value.copyWith(playing: false, buffering: false, loaded: false));
+    }
   }
 
   Future<void> _closeBook(PlayableBook book) async {
@@ -580,7 +615,7 @@ class PlayerEngine {
     _emit(_value.copyWith(sleep: timer, clearSleepRemaining: timer is SleepOff));
     if (timer is SleepOff) unawaited(_setVolume(1));
     if (timer is SleepAfter) {
-      _prefs = _prefs.copyWith(sleepLast: timer.original);
+      _setPrefs(_prefs.copyWith(sleepLast: timer.original));
       unawaited(_store.savePrefs(_prefs));
     }
     _updateSleepRemaining();
@@ -649,12 +684,13 @@ class PlayerEngine {
     if (left == null) return;
     await _setVolume(sleepFadeVolume(left, _prefs.sleepFade));
     if (left <= Duration.zero) {
+      _stopTicker();
+      _emit(_value.copyWith(sleep: const SleepOff(), clearSleepRemaining: true));
       await _pauseBackend();
       // Rewind by the fade, so nothing heard half-asleep is missed.
       final fade = _prefs.sleepFade;
       if (fade > Duration.zero) await _seekBackend(_value.position - fade);
       await _setVolume(1);
-      _emit(_value.copyWith(sleep: const SleepOff(), clearSleepRemaining: true));
       await _report();
       unawaited(_saveLast());
     }
@@ -740,17 +776,22 @@ class PlayerEngine {
   }
 
   Future<void> _onTick() async {
-    if (!_value.loaded) return;
-    final elapsed = _accumulate();
-    final position = _readPosition();
-    final buffering = _backend.state == BackendState.buffering || _backend.state == BackendState.loading;
-    _emit(_value.copyWith(position: position, buffering: buffering));
-    final chapter = _value.chapterIndex;
-    final chapterChanged = chapter != _lastChapter;
-    if (chapterChanged) _lastChapter = chapter;
-    if (_value.sleep is! SleepOff) await _sleepTick(elapsed);
-    final due = _lastReportAt == null || _now().difference(_lastReportAt!) >= reportEvery;
-    if (_value.playing && (due || chapterChanged)) await _report();
+    if (!_value.loaded || _ticking) return;
+    _ticking = true;
+    try {
+      final elapsed = _accumulate();
+      final position = _readPosition();
+      final buffering = _backend.state == BackendState.buffering || _backend.state == BackendState.loading;
+      _emit(_value.copyWith(position: position, buffering: buffering));
+      final chapter = _value.chapterIndex;
+      final chapterChanged = chapter != _lastChapter;
+      if (chapterChanged) _lastChapter = chapter;
+      if (_value.sleep is! SleepOff) await _sleepTick(elapsed);
+      final due = _lastReportAt == null || _now().difference(_lastReportAt!) >= reportEvery;
+      if (_value.playing && (due || chapterChanged)) await _report();
+    } finally {
+      _ticking = false;
+    }
   }
 
   Future<void> _report() async {
@@ -830,8 +871,12 @@ class PlayerEngine {
       try {
         await _backend.pause();
         _stopTicker();
+        await _closeBook(book);
         final (fresh, _) = await _resolver(book.ref, startAt: position);
-        if (id != _openId) return;
+        if (id != _openId) {
+          await _safe(() => fresh.sink.close(position: position));
+          return;
+        }
         await _load(fresh, position, autoplay: wasPlaying, id: id);
         return;
       } on Object catch (e) {
@@ -851,39 +896,43 @@ class PlayerEngine {
     final book = _book;
     if (book == null) return;
     _finishing = true;
-    _accumulate();
-    final end = _value.duration;
-    _stopTicker();
-    _emit(_value.copyWith(playing: false, position: end));
-    _log(_listened);
-    await _safe(() => book.sink.report(position: end, listened: _listened, isPlaying: false));
-    _listened = Duration.zero;
-    await _safe(() => book.sink.finished(position: end));
-    final now = _value.now;
-    if (now != null) onFinishedBook?.call(now, _now());
-    _notice(BookFinished(book.title));
-    final stopHere = _value.sleep is SleepAtBookEnd;
-    if (stopHere) setSleepTimer(const SleepOff());
-    if (!stopHere && _prefs.autoPlay == AutoPlay.queueThenStop && _value.queue.isNotEmpty) {
-      final next = _value.queue.first;
-      await _setQueue(_value.queue.skip(1).toList());
-      await playItem(next.ref);
-      return;
-    }
-    // An episode with nothing queued: the next unplayed one of its show.
-    if (!stopHere && book.ref.episodeId != null && _prefs.podcastAutoNext) {
-      QueueEntry? next;
-      try {
-        next = await episodes?.nextEpisode(book.ref);
-      } on Object {
-        next = null;
-      }
-      if (next != null) {
+    try {
+      _accumulate();
+      final end = _value.duration;
+      _stopTicker();
+      _emit(_value.copyWith(playing: false, position: end));
+      _log(_listened);
+      await _safe(() => book.sink.report(position: end, listened: _listened, isPlaying: false));
+      _listened = Duration.zero;
+      await _safe(() => book.sink.finished(position: end));
+      final now = _value.now;
+      if (now != null) onFinishedBook?.call(now, _now());
+      _notice(BookFinished(book.title));
+      final stopHere = _value.sleep is SleepAtBookEnd;
+      if (stopHere) setSleepTimer(const SleepOff());
+      if (!stopHere && _prefs.autoPlay == AutoPlay.queueThenStop && _value.queue.isNotEmpty) {
+        final next = _value.queue.first;
+        await _setQueue(_value.queue.skip(1).toList());
         await playItem(next.ref);
         return;
       }
+      // An episode with nothing queued: the next unplayed one of its show.
+      if (!stopHere && book.ref.episodeId != null && _prefs.podcastAutoNext) {
+        QueueEntry? next;
+        try {
+          next = await episodes?.nextEpisode(book.ref);
+        } on Object {
+          next = null;
+        }
+        if (next != null) {
+          await playItem(next.ref);
+          return;
+        }
+      }
+      unawaited(_saveLast());
+    } finally {
+      _finishing = false;
     }
-    unawaited(_saveLast());
   }
 
   void _log(Duration listened) {
@@ -910,5 +959,6 @@ class PlayerEngine {
     unawaited(_signals.cancel());
     unawaited(_snapshots.close());
     unawaited(_notices.close());
+    unawaited(_prefsStream.close());
   }
 }

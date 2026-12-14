@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Affluent Labs LLC
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -34,7 +35,10 @@ class LocalEpisodeNotifier implements EpisodeNotifier {
   static const _channelId = 'com.affluentlabs.earloom.episodes';
 
   @override
-  set onOpen(void Function(String payload)? callback) => _onOpen = callback;
+  set onOpen(void Function(String payload)? callback) {
+    _onOpen = callback;
+    if (callback != null) unawaited(_init());
+  }
 
   Future<bool> _init() => _ready ??= () async {
     try {
@@ -54,6 +58,13 @@ class LocalEpisodeNotifier implements EpisodeNotifier {
           if (payload != null) _onOpen?.call(payload);
         },
       );
+      if (ok ?? false) {
+        final launch = await _plugin.getNotificationAppLaunchDetails();
+        final payload = launch?.notificationResponse?.payload;
+        if ((launch?.didNotificationLaunchApp ?? false) && payload != null) {
+          _onOpen?.call(payload);
+        }
+      }
       return ok ?? false;
     } on Object catch (e) {
       devLog('Notifications unavailable: $e');
